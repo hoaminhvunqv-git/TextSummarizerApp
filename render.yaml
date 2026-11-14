@@ -29,6 +29,10 @@ services:
       # ghi ra đây để giá trị chạy trên Render là giá trị nhìn thấy được.
       - key: GEMINI_QUIZ_TIMEOUT_SECONDS
         value: "30"
+      # OCR có trần riêng vì nó là đường Gemini duy nhất không có loop retry ở tầng
+      # ứng dụng; SDK thử lại 1 lần => worst case 2 x 20s = 40s, dưới trần 60s của app.
+      - key: GEMINI_OCR_TIMEOUT_SECONDS
+        value: "20"
       - key: GEMINI_MAX_RETRY
         value: "1"
       - key: RATE_LIMIT_PER_MINUTE

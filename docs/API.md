@@ -95,9 +95,10 @@ Response:
 { "success": true, "message": "Xử lý thành công",
   "data": { "text": "Nội dung văn bản trích xuất từ ảnh...", "char_count": 1234 } }
 ```
-Lỗi: `FILE_TOO_LARGE` (413), `FILE_UNSUPPORTED` (sai định dạng), `OCR_NO_TEXT` (không nhận diện được chữ), `QUOTA_EXCEEDED` (429, vượt 20 lượt/ngày/thiết bị).
+Lỗi: `FILE_TOO_LARGE` (413), `FILE_UNSUPPORTED` (sai định dạng), `OCR_NO_TEXT` (không nhận diện được chữ), `QUOTA_EXCEEDED` (429, vượt 20 lượt/ngày/thiết bị), `AI_UNAVAILABLE` (503, Google chậm/quá tải).
 
 Ghi chú: OCR dùng Gemini Vision API, chịu giới hạn riêng (20 lượt/ngày theo `X-Device-ID`) và không trừ vào giới hạn tóm tắt.
+`AI_UNAVAILABLE` là lỗi **tạm thời**: backend đã gọi Gemini với `GEMINI_OCR_TIMEOUT_SECONDS=20` và `retry_options=HttpRetryOptions(attempts=2)` (tối đa 40s, dưới `receiveTimeout` 60s của app), nên khi thấy mã này client có thể thử lại ngay. Phía app vì vậy chỉ hiện nút **Thử lại** cho 503/5xx và lỗi mạng, không hiện cho 400/429. App cũng gửi ảnh đã giảm cỡ (2048px, quality 85) để không tự đâm vào 413.
 
 ### GET `/usage`
 ```json

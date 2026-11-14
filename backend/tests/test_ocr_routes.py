@@ -1,8 +1,11 @@
 import io
+import json
 import pytest
+from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
 from backend.app import create_app
 from backend.config import Config
+from backend.services import ocr_service
 
 
 @pytest.fixture
@@ -253,3 +256,63 @@ class TestOcrEndpoint:
             assert overflow.get_json()["error_code"] == "QUOTA_EXCEEDED"
         finally:
             limiter.reset()
+
+
+class TestOcrSdkContract:
+    """OCR là đường Gemini duy nhất KHÔNG có vòng retry ở tầng ứng dụng
+    (gemini_service có `GEMINI_MAX_RETRY`, ocr_service thì không). Vì vậy số lần
+    thử và trần thời gian của SDK phải bị khoá bằng test.
+
+    Lý do có bài này: khi siết SDK về `attempts=1` để cắt request treo 122,1s,
+    OCR thành nạn nhân — đo 2026-11-14 trên cùng một ảnh: timeout 15s trả 504
+    sau 14,6s, timeout 45s trả kết quả sau 6,1s. App báo "Dịch vụ OCR tạm thời
+    không khả dụng." chỉ vì Google chậm một nhịp.
+    """
+
+    def _captured_config(self, monkeypatch):
+        if ocr_service.genai is None or ocr_service.types is None:
+            pytest.skip("google-genai chưa cài nên không dựng được request config")
+
+        captured = {}
+
+        class _Response:
+            text = json.dumps({"text": "Xin chào thế giới"})
+
+        class _Models:
+            def generate_content(self, **kwargs):
+                captured.update(kwargs)
+                return _Response()
+
+        class _Client:
+            def __init__(self, **kwargs):
+                self.models = _Models()
+
+        monkeypatch.setattr(ocr_service, "genai", SimpleNamespace(Client=_Client))
+        monkeypatch.setattr(Config, "GEMINI_API_KEY", "test-key", raising=False)
+
+        result = ocr_service.OcrService.extract_text(b"\xff\xd8\xff\xe0", "image/jpeg")
+        assert result["text"] == "Xin chào thế giới"
+        assert result["char_count"] == len(result["text"])
+        assert captured, "không có request nào được gửi nên không kiểm chứng được config"
+        return captured["config"]
+
+    def test_ocr_lets_the_sdk_retry_once(self, monkeypatch):
+        """`attempts=1` khiến một lần Google chậm tay là app báo lỗi; 2 lần vẫn
+        nằm trong trần thời gian của app (xem test dưới)."""
+        config = self._captured_config(monkeypatch)
+        assert config.http_options.retry_options.attempts == 2
+
+    def test_ocr_uses_its_own_timeout_and_worst_case_fits_the_app(self, monkeypatch):
+        config = self._captured_config(monkeypatch)
+        timeout_seconds = config.http_options.timeout / 1000
+
+        assert timeout_seconds == Config.GEMINI_OCR_TIMEOUT_SECONDS
+        assert timeout_seconds > Config.GEMINI_TIMEOUT_SECONDS, (
+            "OCR đi ảnh nên không thể dùng trần 15s của tóm tắt"
+        )
+
+        worst_case = timeout_seconds * config.http_options.retry_options.attempts
+        assert worst_case < 60, (
+            "receiveTimeout của app là 60s (mobile/lib/core/api_client.dart:18); "
+            "vượt trần đó là app bỏ request dù backend chưa trả lời"
+        )

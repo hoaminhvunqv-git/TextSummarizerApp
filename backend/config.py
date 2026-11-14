@@ -30,6 +30,9 @@ class Config:
     # Quiz chậm hơn tóm tắt hẳn một bậc: đo thật 2026-11-10, 3 câu mất 17-24s nên
     # 15s của tóm tắt sẽ luôn cắt ngang. 30s vẫn dưới receiveTimeout 60s của app.
     GEMINI_QUIZ_TIMEOUT_SECONDS = int(os.getenv("GEMINI_QUIZ_TIMEOUT_SECONDS", 30))
+    # OCR đi ảnh nên chậm hơn tóm tắt rõ rệt. Trần 15s cắt ngang request hợp lệ:
+    # đo 2026-11-14 trên cùng một ảnh, 15s -> 504 sau 14,6s, 45s -> OK sau 6,1s.
+    GEMINI_OCR_TIMEOUT_SECONDS = int(os.getenv("GEMINI_OCR_TIMEOUT_SECONDS", 20))
     GEMINI_MAX_RETRY = int(os.getenv("GEMINI_MAX_RETRY", 1))
 
     # Security

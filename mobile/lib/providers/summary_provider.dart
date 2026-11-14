@@ -22,6 +22,7 @@ class SummaryProvider extends ChangeNotifier {
   bool _isLoading = false;
   bool _isReadingUsage = false;
   String? _errorMessage;
+  bool _ocrRetryable = false;
   Map<String, dynamic>? _summaryResult;
   Map<String, dynamic>? _usage; // {summary_remaining} từ usage của API
 
@@ -32,6 +33,10 @@ class SummaryProvider extends ChangeNotifier {
   /// "đọc không được" thay vì đoán qua giá trị null.
   bool get isReadingUsage => _isReadingUsage;
   String? get errorMessage => _errorMessage;
+
+  /// Lần OCR vừa rồi có đáng bấm "Thử lại" không. Màn hình dùng cờ này để không
+  /// mời người dùng bấm lại một lần hết lượt hay một tấm ảnh bị từ chối.
+  bool get canRetryOcr => _ocrRetryable;
   Map<String, dynamic>? get summaryResult => _summaryResult;
 
   /// Số lượt còn lại hôm nay; `null` = chưa có con số đáng tin.
@@ -181,7 +186,15 @@ class SummaryProvider extends ChangeNotifier {
   Future<void> recognizeText(ImageSource source) async {
     try {
       final ImagePicker picker = ImagePicker();
-      final XFile? image = await picker.pickImage(source: source);
+      // Ảnh gốc 12MP của camera có thể vượt trần 4MB của route `/ocr` (413) và
+      // làm request chậm đi; 2048px vẫn đủ nét cho chữ và vẫn dưới mức Gemini
+      // tự hạ cỡ (3072px), nên không mất độ chính xác.
+      final XFile? image = await picker.pickImage(
+        source: source,
+        maxWidth: 2048,
+        maxHeight: 2048,
+        imageQuality: 85,
+      );
 
       if (image == null) {
         return; // User cancelled
@@ -189,6 +202,7 @@ class SummaryProvider extends ChangeNotifier {
 
       _isLoading = true;
       _errorMessage = null;
+      _ocrRetryable = false;
       notifyListeners();
 
       // Đọc file ảnh thành bytes
@@ -227,6 +241,7 @@ class SummaryProvider extends ChangeNotifier {
         offline: _offlineMessage,
         fallback: 'Lỗi khi nhận diện văn bản từ ảnh.',
       );
+      _ocrRetryable = _isRetryable(e);
     } catch (e) {
       _errorMessage = 'Đã có lỗi xảy ra khi nhận diện văn bản từ ảnh.';
     } finally {
@@ -266,6 +281,15 @@ class SummaryProvider extends ChangeNotifier {
       return offline;
     }
     return _messageOf(e.response!.data, fallback);
+  }
+
+  /// Chỉ lỗi tạm thời mới đáng bấm lại: chưa tới được server (mất mạng, timeout) hoặc
+  /// server/AI quá tải (5xx). 400 — sai định dạng, ảnh quá to, không thấy chữ — và
+  /// 429 hết lượt thì bấm lại chỉ thêm một lần chờ cho cùng kết quả.
+  static bool _isRetryable(DioException e) {
+    final int? status = e.response?.statusCode;
+    if (status == null) return true;
+    return status >= 500 && status < 600;
   }
 
   /// Đọc lượt còn lại của thiết bị để app không phải đoán 20/20 sau khi app bị tắt giữa ngày.

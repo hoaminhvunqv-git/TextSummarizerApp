@@ -709,6 +709,7 @@ class _HomeViewState extends State<HomeView> {
 
   /// OCR chạy ~7s và lỗi của nó (_errorMessage) không tự hiện lên đâu ở màn này,
   /// nên phải chờ xong rồi nói thẳng bằng SnackBar — bao gồm cả "hết lượt" của server.
+  /// Chỉ lỗi tạm thời (mất mạng, AI quá tải) mới kèm nút Thử lại.
   Future<void> _runOcr(
     BuildContext context,
     SummaryProvider provider,
@@ -725,6 +726,13 @@ class _HomeViewState extends State<HomeView> {
         SnackBar(
           content: Text(message),
           backgroundColor: AppConstants.errorColor,
+          duration: const Duration(seconds: 8),
+          action: provider.canRetryOcr
+              ? SnackBarAction(
+                  label: 'Thử lại',
+                  onPressed: () => _runOcr(context, provider, source),
+                )
+              : null,
         ),
       );
   }

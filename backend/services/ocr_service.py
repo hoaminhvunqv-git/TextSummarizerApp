@@ -71,10 +71,13 @@ class OcrService:
                 response_schema=OCR_SCHEMA,
                 temperature=0.1,  # Thấp để chính xác
                 http_options=types.HttpOptions(
-                    timeout=Config.GEMINI_TIMEOUT_SECONDS * 1000,
-                    # Không cho SDK retry ngầm (xem gemini_service): một request OCR
-                    # treo 5x sẽ chiếm thread gunicorn và chạm trần 60s của app.
-                    retry_options=types.HttpRetryOptions(attempts=1),
+                    timeout=Config.GEMINI_OCR_TIMEOUT_SECONDS * 1000,
+                    # OCR là đường Gemini duy nhất không có loop retry riêng ở tầng
+                    # ứng dụng, nên SDK phải tự thử lại đúng một lần: 2 x 20s = 40s,
+                    # vẫn dưới receiveTimeout 60s của app (mobile/lib/core/api_client.dart).
+                    # attempts=1 khiến chỉ một lần Google chậm tay là app báo
+                    # "Dịch vụ OCR tạm thời không khả dụng."
+                    retry_options=types.HttpRetryOptions(attempts=2),
                 ),
             )
 

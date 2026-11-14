@@ -177,7 +177,10 @@ TextSummarizerAI/
 ### 5.3. OCR
 - **Đã chốt (2026-11-07): Gemini Vision qua `POST /api/v1/ocr`** — app gửi ảnh (nén, ≤ 4MB, jpeg/png/webp) lên backend, backend dùng prompt trong `PROMPTS.md` và `ocr_service.py`. Không dùng ML Kit on-device vì script Latin sai dấu tiếng Việt nhiều.
 - Rate limit riêng 20 lượt/ngày/IP, không trừ quota tóm tắt; lỗi `FILE_TOO_LARGE` (413), `FILE_UNSUPPORTED`, `OCR_NO_TEXT`, `RATE_LIMITED` (429).
-- **Đã kiểm chứng (2026-11-09)** với `testdata/ocr_vi.jpg`: 200, 251 ký tự, 7,2s, dấu tiếng Việt chính xác toàn bộ.
+- **Trần thời gian riêng (chốt 2026-11-14):** `GEMINI_OCR_TIMEOUT_SECONDS=20`, và SDK được thử **2** lần (`retry_options=HttpRetryOptions(attempts=2)`) — khác mọi đường Gemini khác vốn `attempts=1` vì đã có `GEMINI_MAX_RETRY` ở tầng ứng dụng. OCR là đường **duy nhất** không có vòng retry riêng, nên nếu giữ `attempts=1` thì chỉ cần Google chậm một nhịp là app báo "Dịch vụ OCR tạm thời không khả dụng." Worst case `2 × 20s = 40s` vẫn dưới `receiveTimeout` 60s của app; cả hai bất biến bị khoá bởi `TestOcrSdkContract` trong `backend/tests/test_ocr_routes.py`.
+- **App gửi ảnh đã giảm cỡ:** `pickImage(maxWidth: 2048, maxHeight: 2048, imageQuality: 85)`. Ảnh 12MP của camera dễ vượt trần 4MB của route (413), còn 2048px vẫn dưới ngưỡng Gemini tự hạ cỡ (3072px) nên chữ không mờ đi.
+- **Lỗi OCR có nút "Thử lại"** trên SnackBar, nhưng chỉ khi lỗi là mất mạng/timeout hoặc 5xx. 400 (sai định dạng, ảnh quá to, không thấy chữ) và 429 hết lượt không kèm nút — bấm lại chỉ thêm một lần chờ cho cùng kết quả.
+- **Đã kiểm chứng (2026-11-09)** với `testdata/ocr_vi.jpg`: 200, 251 ký tự, 7,2s, dấu tiếng Việt chính xác toàn bộ. **Đo lại 2026-11-14** trên cùng ảnh với config mới: 251 ký tự, 11,3s.
 
 ### 5.4. Tạo Quiz (đã chốt)
 - **Nguồn:** văn bản gốc của bản tóm tắt (giải mã từ `original_text_enc`); bản tóm tắt làm ngữ cảnh phụ.

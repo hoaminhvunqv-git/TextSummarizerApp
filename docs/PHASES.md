@@ -28,12 +28,13 @@
 1. Khung app, theme (Navy `#143C64`, Roboto), `flutter_launcher_icons`.
 2. `core/api_client.dart` (Dio): gắn `X-Device-ID` (uuid lưu secure storage), `X-App-Version`; timeout ≥ 60s; thông báo "Đang đánh thức máy chủ..." sau 8s; xử lý lỗi → SnackBar.
 3. `AndroidManifest.xml`: **thêm quyền INTERNET** và quyền camera; `minSdkVersion` theo yêu cầu image_picker. OCR chạy ở backend (Gemini Vision) nên máy không cần ML Kit.
-4. HomeView 1 tab: Dán chữ / Quét ảnh (OCR qua `POST /api/v1/ocr`, có ô sửa) / Chọn file (extract → ô sửa). Chọn độ dài Ngắn/Vừa/Dài, mốc chưa mở khoá thì xám và hiện "Cần thêm ~N ký tự". Hiển thị kết quả + Copy/Chia sẻ.
+4. HomeView 1 tab: Dán chữ / Quét ảnh (OCR qua `POST /api/v1/ocr`, có ô sửa) / Chọn file (extract → ô sửa). Chọn độ dài Ngắn/Vừa/Dài, mốc chưa mở khoá thì xám và hiện "Cần thêm ~N ký tự". Hiển thị kết quả + Copy/Chia sẻ. *(2026-11-14: Quét ảnh gửi ảnh đã giảm cỡ 2048px/quality 85 để không chạm trần 4MB, và lỗi OCR tạm thời — mất mạng/5xx — kèm nút Thử lại; 400 và hết lượt thì không.)*
 5. Nút gửi bị vô hiệu hóa khi đang xử lý.
 
 ### 1C. Nối và kiểm thử
 Chạy bộ `testdata/`; **kiểm thử OCR tiếng Việt** qua Gemini Vision API (`ocr_vi.jpg`).
 → Phần backend + OCR đã kiểm thử xong bằng curl ngày 2026-11-09 (kết quả ở `PROGRESS.md`). còn lại: chạy end-to-end trên máy Android thật.
+→ 2026-11-14: OCR trên máy báo "tạm thời không khả dụng" — nguyên nhân là đường OCR bị siết `attempts=1` mà không có retry cấp ứng dụng; đã chữa bằng `GEMINI_OCR_TIMEOUT_SECONDS=20` + `attempts=2` (test khoá `TestOcrSdkContract`) và app giảm cỡ ảnh trước khi gửi. Gemini thật chạy lại trên `ocr_vi.jpg`: 251 ký tự, 11,3s. **Chưa xác nhận lại trên máy.**
 
 ### ✅ DoD Giai đoạn 1
 - [x] curl: `en_400.txt` → 201, `language=en`, `source=gemini`.
