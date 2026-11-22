@@ -23,7 +23,7 @@ class SummaryProvider extends ChangeNotifier {
   bool _isReadingUsage = false;
   String? _errorMessage;
   Map<String, dynamic>? _summaryResult;
-  Map<String, dynamic>? _usage; // {summary_remaining} từ usage của API
+  Map<String, dynamic>? _usage; // {summary_remaining, quiz_remaining, ocr_remaining}
 
   String get selectedLength => _selectedLength;
   bool get isLoading => _isLoading;
@@ -36,10 +36,18 @@ class SummaryProvider extends ChangeNotifier {
 
   /// Số lượt còn lại hôm nay; `null` = chưa có con số đáng tin.
   /// JSON số sang Dart có thể là `int` hoặc `double` nên ép qua `num`, không `as int`.
-  int? get summaryRemaining {
-    final raw = _usage?['summary_remaining'];
+  int? get summaryRemaining => _remainingOf('summary_remaining');
+  int? get quizRemaining => _remainingOf('quiz_remaining');
+  int? get ocrRemaining => _remainingOf('ocr_remaining');
+
+  int? _remainingOf(String key) {
+    final raw = _usage?[key];
     return raw is num ? raw.toInt() : null;
   }
+
+  /// `GET /usage` trả mỗi loại lượt thành một khối `{used, limit, remaining}`.
+  static Object? _remainingIn(Object? block) =>
+      block is Map ? block['remaining'] : null;
 
   int get charCount => textController.text.trim().length;
 
@@ -233,6 +241,10 @@ class SummaryProvider extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     }
+
+    // OCR không trả usage trong phản hồi nên phải hỏi lại; người dùng chọn ảnh
+    // thật thì lượt quét đã giảm, kể cả khi máy chủ báo không nhận ra chữ.
+    await loadUsage();
   }
 
   /// Lấy MIME type từ đường dẫn file
@@ -268,7 +280,8 @@ class SummaryProvider extends ChangeNotifier {
     return _messageOf(e.response!.data, fallback);
   }
 
-  /// Đọc lượt còn lại của thiết bị để app không phải đoán 20/20 sau khi app bị tắt giữa ngày.
+  /// Đọc lượt còn lại của thiết bị để app không phải đoán trần hôm nay sau khi bị tắt giữa ngày.
+  /// Server đã chọn trần theo vai trò (khách hay tài khoản) nên app chỉ việc in số `remaining`.
   ///
   /// Thất bại là bỏ trắng (`_usage = null`), không giữ số của lần đọc trước: một con số
   /// cũ là lời nói dối về lượt hôm nay, còn màn hình thì luôn nói được "chưa đọc được".
@@ -281,9 +294,12 @@ class SummaryProvider extends ChangeNotifier {
     try {
       final body = (await _apiClient.dio.get('/api/v1/usage')).data;
       final data = body is Map ? body['data'] : null;
-      final summary = data is Map ? data['summary'] : null;
-      _usage = summary is Map
-          ? <String, dynamic>{'summary_remaining': summary['remaining']}
+      _usage = data is Map
+          ? <String, dynamic>{
+              'summary_remaining': _remainingIn(data['summary']),
+              'quiz_remaining': _remainingIn(data['quiz']),
+              'ocr_remaining': _remainingIn(data['ocr']),
+            }
           : null;
     } catch (_) {
       _usage = null;

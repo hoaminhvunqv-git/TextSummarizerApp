@@ -8,6 +8,7 @@ import '../models/history_models.dart';
 import '../models/quiz_models.dart';
 import '../providers/history_provider.dart';
 import '../providers/quiz_provider.dart';
+import '../providers/summary_provider.dart';
 import 'quiz_view.dart';
 
 /// Một bản tóm tắt đã lưu: nội dung, văn bản gốc, quiz và nút xóa
@@ -76,6 +77,9 @@ class _SummaryDetailViewState extends State<SummaryDetailView> {
       _showQuizError(provider.errorMessage ?? 'Không tạo được quiz. Vui lòng thử lại.');
       return;
     }
+    // Phản hồi 201 chỉ mang quiz_remaining của riêng nó; dòng lượt ở Home đọc từ
+    // SummaryProvider nên phải hỏi lại GET /usage sau khi server trừ lượt.
+    context.read<SummaryProvider>().loadUsage();
     await _loadQuizzes();
     if (!mounted) return;
     await _open(quiz);

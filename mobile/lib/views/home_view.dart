@@ -555,11 +555,13 @@ class _HomeViewState extends State<HomeView> {
   }
 
   /// Số lượt còn lại hôm nay của thiết bị, đọc từ GET /usage và cập nhật theo phản hồi
-  /// của mỗi lần tóm tắt. Có ba trạng thái hiển thị: đang đọc / chưa đọc được / còn N.
+  /// 201 của mỗi lần tóm tắt. Có ba trạng thái hiển thị: đang đọc / chưa đọc được / còn N.
   /// Không bao giờ ẩn im lặng: người dùng cần biết là app chưa lấy được con số, vì
   /// một dòng trống trông hệt như "còn rất nhiều lượt".
   Widget _buildUsageLine(BuildContext context, SummaryProvider provider) {
-    final int? remaining = provider.summaryRemaining;
+    final int? summary = provider.summaryRemaining;
+    final int? ocr = provider.ocrRemaining;
+    final int? quiz = provider.quizRemaining;
     final String label;
     final Color color;
     final IconData icon;
@@ -568,16 +570,19 @@ class _HomeViewState extends State<HomeView> {
       label = 'Đang kiểm tra lượt còn lại hôm nay...';
       color = AppConstants.textSecondaryColor;
       icon = Icons.schedule_rounded;
-    } else if (remaining == null) {
+    } else if (summary == null || ocr == null || quiz == null) {
+      // Thiếu một trong ba số là chưa đọc được bản đầy đủ; đoán tiếp sẽ nói dối.
       label = 'Chưa đọc được lượt còn lại hôm nay.';
       color = AppConstants.textSecondaryColor;
       icon = Icons.info_outline_rounded;
-    } else if (remaining <= 0) {
-      label = 'Hôm nay bạn đã dùng hết lượt tóm tắt. Lượt mới bắt đầu sau nửa đêm.';
+    } else if (summary <= 0 && ocr <= 0 && quiz <= 0) {
+      label = 'Hôm nay bạn đã dùng hết lượt. Lượt mới bắt đầu sau nửa đêm.';
       color = AppConstants.errorColor;
       icon = Icons.schedule_rounded;
     } else {
-      label = 'Hôm nay còn $remaining lượt tóm tắt';
+      // Số 0 in nguyên si thay vì chữ "hết": dòng vẫn đọc được thành một câu
+      // "còn lại: 1 · 0 · 2" và người dùng thấy ngay loại nào cạn.
+      label = 'Còn lại hôm nay: $summary lượt tóm tắt · $ocr lượt quét ảnh · $quiz lượt quiz';
       color = AppConstants.textSecondaryColor;
       icon = Icons.schedule_rounded;
     }
@@ -668,8 +673,42 @@ class _HomeViewState extends State<HomeView> {
               summary,
               style: const TextStyle(fontSize: 14, height: 1.6),
             ),
+            if (result['source'] == 'tfidf') _buildTfidfNote(),
           ],
         ),
+      ),
+    );
+  }
+
+  /// Lời thông báo (không phải cảnh báo) khi bản tóm tắt đến từ chế độ rút gọn.
+  /// Dùng chữ trung tính và màu phụ vì có hai nguyên nhân cùng ra bản này — hết
+  /// ngân sách lời gọi AI hoặc máy chủ AI lỗi — và cả hai đều không phải lỗi của
+  /// người dùng; lượt của họ đã được hoàn lại nên dòng lượt phía trên vẫn đúng.
+  Widget _buildTfidfNote() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: const [
+          Icon(
+            Icons.auto_awesome_outlined,
+            size: 15,
+            color: AppConstants.textSecondaryColor,
+          ),
+          SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              'Bản này dùng chế độ rút gọn của máy chủ nên văn phong đơn giản hơn '
+              'bình thường. Lượt của bạn không bị trừ; hãy bấm "Tóm tắt văn bản" '
+              'lại khi máy chủ AI rảnh để nhận bản đầy đủ.',
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.5,
+                color: AppConstants.textSecondaryColor,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
