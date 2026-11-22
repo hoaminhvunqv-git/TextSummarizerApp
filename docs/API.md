@@ -55,7 +55,8 @@ Request:
 { "text": "<400–30000 ký tự>", "length": "medium" }
 ```
 `length`: `short | medium | long`, mặc định `medium`.
-Giới hạn theo `X-Device-ID`: **20 lượt/ngày** (hết → 429 `QUOTA_EXCEEDED`) và 30 request/phút (→ 429 `RATE_LIMITED`). Từ bước 2.5, trần 20 lượt/ngày do bảng `usage_quota` giữ (đặt chỗ nguyên tử, mốc nửa đêm +07, không mất khi restart server); `Flask-Limiter` chỉ còn vai trò 30 request/phút trên route này. `POST /ocr` vẫn dùng `20 per day` của Flask-Limiter cho tới khi `usage_type` có thêm giá trị OCR.
+Giới hạn theo `X-Device-ID`: **2 lượt tóm tắt/ngày cho khách, 4 cho tài khoản** (hết → 429 `QUOTA_EXCEEDED`) và 30 request/phút (→ 429 `RATE_LIMITED`). Trần do bảng `usage_quota` giữ (đặt chỗ nguyên tử, mốc nửa đêm +07, không mất khi restart server); `Flask-Limiter` chỉ còn vai trò 30 request/phút trên route này.
+Đứng sau trần người dùng còn một **đồng hồ toàn cục 18 lời gọi AI/ngày cho cả server** (`g:ai`): cạn là hết, nhưng `/summaries` **không** báo lỗi — nó tự lùi về bản TF-IDF và **không trừ lượt người dùng** (201, `source: "tfidf"`). `POST /ocr` và tạo quiz không có đường lùi nên trả 503 `AI_UNAVAILABLE`.
 Độ dài bản tóm tắt = tỷ lệ số từ bản gốc (12% / 22% / 35%, kẹp trong 25–120 / 40–260 / 60–450 từ). Mốc `medium` cần bản gốc ≥ 1.000 ký tự, `long` cần ≥ 2.000 ký tự; chưa đạt thì trả `LENGTH_NOT_UNLOCKED`.
 
 Response 201 (GĐ2 trở đi có `id`; GĐ1 `id` = `null`):
@@ -71,13 +72,14 @@ Response 201 (GĐ2 trở đi có `id`; GĐ1 `id` = `null`):
     "source": "gemini",
     "original_length": 1840,
     "created_at": "2026-11-03T09:30:00+07:00",
-    "usage": { "summary_remaining": 19, "quiz_remaining": 20 }
+    "usage": { "summary_remaining": 1, "quiz_remaining": 1, "ocr_remaining": 0 }
   }
 }
 ```
 
-Ghi chú theo giai đoạn: ở GĐ1 `id` = `null` và `usage.*` = `null` (chưa lưu DB, chưa theo dõi quota). Từ **bước 2.5**, `id` là số của dòng vừa ghi vào `summaries`, `created_at` là mốc DB ghi nhận đổi sang `+07:00`, `usage.summary_remaining`/`quiz_remaining` có giá trị thật từ `usage_quota`. Nội dung văn bản chỉ được lưu ở dạng mã hóa; response trả plaintext cho đúng người gọi (kiểm tra quyền sở hữu ở 2.6).
-- **`usage` có thể là `{ "summary_remaining": null, "quiz_remaining": null }`** (từ 2026-11-12): bản ghi đã commit thành công nhưng lần đọc `usage_quota` kế tiếp thất bại. Server **không** hoàn lượt trong tình huống này — lượt đã thật sự tiêu — và response vẫn là 201, vì báo lỗi ở đây sẽ khiến app bấm lại và đốt thêm lượt. App hiển thị "chưa đọc được lượt còn lại" thay vì một con số.
+Ghi chú theo giai đoạn: ở GĐ1 `id` = `null` và `usage.*` = `null` (chưa lưu DB, chưa theo dõi quota). Từ **bước 2.5**, `id` là số của dòng vừa ghi vào `summaries`, `created_at` là mốc DB ghi nhận đổi sang `+07:00`, `usage.summary_remaining`/`quiz_remaining`/`ocr_remaining` có giá trị thật từ `usage_quota`. Nội dung văn bản chỉ được lưu ở dạng mã hóa; response trả plaintext cho đúng người gọi (kiểm tra quyền sở hữu ở 2.6).
+- **`usage` có thể là `{ "summary_remaining": null, "quiz_remaining": null, "ocr_remaining": null }`** (từ 2026-11-12): bản ghi đã commit thành công nhưng lần đọc `usage_quota` kế tiếp thất bại. Server **không** hoàn lượt trong tình huống này — lượt đã thật sự tiêu — và response vẫn là 201, vì báo lỗi ở đây sẽ khiến app bấm lại và đốt thêm lượt. App hiển thị "chưa đọc được lượt còn lại" thay vì một con số.
+- **Bản TF-IDF thì không tiêu lượt** (từ 2026-11-22): `source: "tfidf"` + 201 nghĩa là server đã hoàn lại đúng một lượt SUMMARY (matrix ở SPEC 5.5), nên `usage.summary_remaining` quay về số trước khi bấm. App không hiện cảnh báo, chỉ một dòng chữ phụ giải thích "chế độ rút gọn".
 - **503 khi pool DB hết chỗ** (từ 2026-11-12): mã `INTERNAL_ERROR` nhưng status **503**, message đúng là "Máy chủ đang bận, vui lòng thử lại sau ít phút." — đây là quá tải, không phải lỗi code, nên app hiện thông báo và cho bấm lại.
 
 ### POST `/files/extract` (multipart, field `file`)
@@ -95,18 +97,21 @@ Response:
 { "success": true, "message": "Xử lý thành công",
   "data": { "text": "Nội dung văn bản trích xuất từ ảnh...", "char_count": 1234 } }
 ```
-Lỗi: `FILE_TOO_LARGE` (413), `FILE_UNSUPPORTED` (sai định dạng), `OCR_NO_TEXT` (không nhận diện được chữ), `QUOTA_EXCEEDED` (429, vượt 20 lượt/ngày/thiết bị).
+Lỗi: `FILE_TOO_LARGE` (413), `FILE_UNSUPPORTED` (sai định dạng), `OCR_NO_TEXT` (không nhận diện được chữ), `QUOTA_EXCEEDED` (429, hết lượt OCR của mình), `AI_UNAVAILABLE` (503, máy chủ AI hết ngân sách), `INVALID_DEVICE_ID` (400).
 
-Ghi chú: OCR dùng Gemini Vision API, chịu giới hạn riêng (20 lượt/ngày theo `X-Device-ID`) và không trừ vào giới hạn tóm tắt.
+Ghi chú (từ 2026-11-22): OCR có sổ lượt riêng trong `usage_quota` với `usage_type = 'OCR'` — **khách 1, tài khoản 2 lượt/ngày**, không trừ vào lượt tóm tắt; bộ đếm `Flask-Limiter` "20 per day" từng chặn route này đã gỡ để không có hai sổ cùng ghi nợ. `OCR_NO_TEXT` được **hoàn lượt** vì ảnh không có chữ thì chưa hề tốn công nhận dạng. Khi đồng hồ AI toàn cục 18/ngày cạn, route trả 503 kèm message riêng: *"Công cụ quét ảnh tạm ngừng hôm nay vì máy chủ AI đã hết lượt. Vui lòng thử lại sau nửa đêm."* — khác hẳn 429 "bạn hết lượt" để app không gộp hai chuyện.
 
 ### GET `/usage`
 ```json
 { "success": true, "message": "Xử lý thành công",
-  "data": { "summary": { "used": 1, "limit": 20, "remaining": 19 },
-            "quiz":    { "used": 0, "limit": 20, "remaining": 20 },
+  "data": { "summary": { "used": 1, "limit": 2, "remaining": 1 },
+            "quiz":    { "used": 0, "limit": 1, "remaining": 1 },
+            "ocr":     { "used": 1, "limit": 1, "remaining": 0 },
             "resets_at": "2026-11-04T00:00:00+07:00" } }
 ```
 Chủ thể là `d:<X-Device-ID>` (mãi tới GĐ4 mới có `u:<user_id>`); `used`/`remaining` đọc thật từ bảng `usage_quota`, `remaining` không bao giờ âm; `resets_at` là nửa đêm +07 kế tiếp. Thiếu `DATABASE_URL` → 500 `INTERNAL_ERROR` (endpoint không đoán số lượt).
+`limit` đã là trần **của đúng vai trò người gọi** (khách 2/1/1, tài khoản 4/2/2 theo SPEC 5.5) nên app chỉ việc in `remaining`, không tự chia vai trò. Khối `ocr` thêm vào 2026-11-22; app đọc ba số này để in một dòng ở đầu Home. Đồng hồ toàn cục `g:ai` **không bao giờ** xuất hiện ở đây — SELECT lọc theo `owner_key`, và đó là chuyện của server chứ không phải lượt của ai.
+Vì `POST /ocr` không trả khối `usage`, app gọi lại `GET /usage` ngay sau mỗi lần quét ảnh (tương tự: sau mỗi lần tạo quiz thành công) để dòng lượt không hiển thị số của lúc trước.
 
 ### GET `/summaries?page=1&limit=20`
 `limit` mặc định 20, tối đa 50. Không trả `original_text`/`summary` đầy đủ.
@@ -124,7 +129,7 @@ Sắp xếp `created_at DESC, id DESC` (id break tie khi hai bản ghi cùng m�
   "data": { "id": 12, "title": "...", "description": "...", "summary": "...",
             "original_text": "...", "original_length": 1840, "language": "vi",
             "source": "gemini", "created_at": "2026-11-03T09:30:00+07:00",
-            "usage": { "summary_remaining": 19, "quiz_remaining": 20 } } }
+            "usage": { "summary_remaining": 1, "quiz_remaining": 1, "ocr_remaining": 1 } } }
 ```
 Bản ghi không thuộc người gọi (SPEC 5.7) hoặc id không dạng số → 404 `NOT_FOUND`, trả về y hệt nhau để không dò được id nào từng tồn tại. `original_length` là độ dài `original_text` đã NFC + strip, luôn bằng nhau khi giải mã lại.
 
@@ -132,7 +137,7 @@ Bản ghi không thuộc người gọi (SPEC 5.7) hoặc id không dạng số 
 `data`: `{ "deleted": true }` (HTTP 200). Bản ghi của thiết bị/tài khoản khác → 404 `NOT_FOUND` và **không** bị xóa; `quiz_sessions` của bản ghi bị xóa theo nhờ `ON DELETE CASCADE`. Xóa lại lần hai → 404.
 
 ### POST `/summaries/{id}/quizzes`
-Request body rỗng `{}`. Lỗi: `QUIZ_TEXT_TOO_SHORT`, `QUOTA_EXCEEDED`, `AI_UNAVAILABLE`, `NOT_FOUND`.
+Request body rỗng `{}`. Lỗi: `QUIZ_TEXT_TOO_SHORT`, `QUOTA_EXCEEDED` (429, hết lượt quiz của mình), `AI_UNAVAILABLE` (503, ngân sách AI của server đã cạn), `NOT_FOUND`.
 ```json
 { "success": true, "message": "Xử lý thành công",
   "data": {
@@ -145,10 +150,10 @@ Request body rỗng `{}`. Lỗi: `QUIZ_TEXT_TOO_SHORT`, `QUOTA_EXCEEDED`, `AI_UN
         "correct_index": 0,
         "explanation": "Văn bản nhấn mạnh khả năng điều chỉnh nội dung theo từng học sinh." }
     ],
-    "usage": { "summary_remaining": 19, "quiz_remaining": 19 }
+    "usage": { "summary_remaining": 2, "quiz_remaining": 0, "ocr_remaining": 1 }
   } }
 ```
-`question_count = clamp(floor(char_count / 130), 3, 10)` tính trên `original_length` của bản tóm tắt (SPEC 5.4), nên văn bản 500 ký tự cho 3 câu và ≥ 1300 ký tự cho 10 câu. `position` đánh từ **1**, `correct_index` là vị trí **đã xáo trộn** (0–3) nên đáp án đúng không luôn nằm ở đầu. Một quiz và toàn bộ câu hỏi của nó được ghi trong **một transaction**: không tồn tại trạng thái quiz thiếu câu. Thứ tự chặn của server là *chủ sở hữu → độ dài → đặt chỗ QUIZ → gọi AI → lưu DB*, vì vậy bản tóm tắt của thiết bị khác (404) và văn bản quá ngắn (400 `QUIZ_TEXT_TOO_SHORT`) **không** trừ lượt; lỗi AI hoặc lỗi ghi DB được hoàn lại đúng một lượt.
+`question_count = clamp(floor(char_count / 130), 3, 10)` tính trên `original_length` của bản tóm tắt (SPEC 5.4), nên văn bản 500 ký tự cho 3 câu và ≥ 1300 ký tự cho 10 câu. `position` đánh từ **1**, `correct_index` là vị trí **đã xáo trộn** (0–3) nên đáp án đúng không luôn nằm ở đầu. Một quiz và toàn bộ câu hỏi của nó được ghi trong **một transaction**: không tồn tại trạng thái quiz thiếu câu. Thứ tự chặn của server là *chủ sở hữu → độ dài → đồng hồ AI toàn cục → đặt chỗ QUIZ → gọi AI → lưu DB*, vì vậy bản tóm tắt của thiết bị khác (404) và văn bản quá ngắn (400 `QUIZ_TEXT_TOO_SHORT`) **không** trừ lượt; người dùng không có đường lùi nên khi đồng hồ 18 lời gọi đã cạn, route trả 503 `AI_UNAVAILABLE` với message riêng — *"Tính năng tạo quiz tạm ngừng hôm nay vì máy chủ AI đã hết lượt. Vui lòng thử lại sau nửa đêm."* — và **không** trừ lượt quiz. Lỗi AI hoặc lỗi ghi DB được hoàn lại đúng một lượt QUIZ; lượt `g:ai` đã đốt thì giữ.
 
 ### GET `/summaries/{id}/quizzes`
 ```json
@@ -226,9 +231,13 @@ Lỗi: `INVALID_CREDENTIALS`, `EMAIL_NOT_VERIFIED`.
 ```json
 { "success": true, "message": "Xử lý thành công",
   "data": { "min_app_version": "1.0.0",
-            "limits": { "min_chars": 400, "max_chars": 30000, "max_file_mb": 10, "daily_summary": 20, "daily_quiz": 20 },
+            "limits": { "min_chars": 400, "max_chars": 30000, "max_file_mb": 10,
+                        "guest":   { "summary": 2, "quiz": 1, "ocr": 1 },
+                        "account": { "summary": 4, "quiz": 2, "ocr": 2 },
+                        "ai_calls_per_day": 18 },
             "length_unlock_chars": { "short": 400, "medium": 1000, "long": 2000 } } }
 ```
+Hai khóa phẳng `daily_summary`/`daily_quiz` (mặc định 20 cho mọi chủ thể) đã **bỏ** ngày 2026-11-22 vì chúng không còn là sự thật: trần phụ thuộc vai trò. App không đọc nhóm khóa nào ở đây — số hiển thị luôn lấy từ `GET /usage`, server mới là bên chọn trần theo vai trò; `/config` chỉ để curl/debug kiểm tra cấu hình thật của server.
 
 ### GET `/health`
 `{ "status": "ok" }` (không cần header, không đụng DB nặng).
@@ -256,10 +265,10 @@ Lỗi: `INVALID_CREDENTIALS`, `EMAIL_NOT_VERIFIED`.
 | `OTP_EXPIRED` | 400 | Mã OTP đã hết hạn. Hãy yêu cầu mã mới. |
 | `OTP_TOO_MANY_ATTEMPTS` | 429 | Nhập sai quá nhiều lần. Hãy yêu cầu mã mới. |
 | `OTP_RESEND_COOLDOWN` | 429 | Vui lòng đợi 60 giây trước khi gửi lại mã. |
-| `QUOTA_EXCEEDED` | 429 | Bạn đã dùng hết quota trong ngày. Vui lòng quay lại vào ngày mai. *(GĐ1: do Flask-Limiter theo `X-Device-ID`, rolling 24h; GĐ2: do bảng `usage_quota`.)* |
+| `QUOTA_EXCEEDED` | 429 | Bạn đã dùng hết quota trong ngày. Vui lòng quay lại vào ngày mai. *(do bảng `usage_quota`, mốc nửa đêm +07; đây là "hết lượt **của bạn**" — đừng nhầm với 503 bên dưới)* |
 | `RATE_LIMITED` | 429 | Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút. *(chỉ giới hạn số request/phút)* |
 | `UPDATE_REQUIRED` | 426 | Vui lòng cập nhật ứng dụng lên phiên bản mới. |
-| `AI_UNAVAILABLE` | 503 | Tính năng tạo quiz tạm thời không khả dụng. Vui lòng thử lại sau. |
+| `AI_UNAVAILABLE` | 503 | Mặc định: "Tính năng tạo quiz tạm thời không khả dụng. Vui lòng thử lại sau." **Hai route quá hạn đã gửi message riêng của chúng** — quiz: "Tính năng tạo quiz tạm ngừng hôm nay vì máy chủ AI đã hết lượt. Vui lòng thử lại sau nửa đêm." · OCR: "Công cụ quét ảnh tạm ngừng hôm nay vì máy chủ AI đã hết lượt. Vui lòng thử lại sau nửa đêm." Quiz còn dùng mã này khi JSON Gemini hỏng sau 1 lần retry. |
 | `INTERNAL_ERROR` | 500 | Đã có lỗi xảy ra. Vui lòng thử lại. *(riêng trường hợp pool DB hết chỗ → **503** "Máy chủ đang bận, vui lòng thử lại sau ít phút.")* |
 
-Ghi chú: tóm tắt **không bao giờ** trả `AI_UNAVAILABLE` (đã có fallback TF-IDF).
+Ghi chú: tóm tắt **không bao giờ** trả `AI_UNAVAILABLE` — khi đồng hồ AI toàn cục cạn thì nó trả 201 với `source: "tfidf"` và hoàn lượt người dùng. `QUOTA_EXCEEDED` và `AI_UNAVAILABLE` là hai tình huống khác nhau và app phải hiện đúng message server gửi: "hết lượt của bạn" ≠ "máy chủ AI tạm ngừng hôm nay".

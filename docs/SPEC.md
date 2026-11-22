@@ -147,7 +147,7 @@ TextSummarizerAI/
   - Đang xử lý: Shimmer/Spinner + "Đang phân tích văn bản...". **Vô hiệu hóa nút gửi** trong lúc xử lý (chống bấm đúp tốn quota).
   - Lỗi: SnackBar màu theo mức độ + icon. Lỗi mạng/timeout có nút **Thử lại**.
   - **Empty state** cho Lịch sử ("Chưa có bản tóm tắt nào").
-  - Hiển thị **số lượt còn lại** hôm nay (từ `GET /api/v1/usage`).
+  - Hiển thị **số lượt còn lại hôm nay cho cả ba tính năng** (từ `GET /api/v1/usage`): một dòng "còn lại hôm nay: N lượt tóm tắt · N lượt quét ảnh · N lượt quiz". Server đã chọn trần theo vai trò nên app chỉ in số `remaining`, không tự chia khách/tài khoản.
   - Màn kết quả có: **Copy**, **Chia sẻ**, **Tạo Quiz**, **Xóa**. Lịch sử có pull-to-refresh và xóa từng mục (vuốt hoặc menu).
 - **Dòng lưu ý quyền riêng tư** ở màn Home (nội dung được gửi tới dịch vụ AI để xử lý).
 - **Màn quiz (từ bước 3.5, GĐ3):**
@@ -176,7 +176,10 @@ TextSummarizerAI/
 
 ### 5.3. OCR
 - **Đã chốt (2026-11-07): Gemini Vision qua `POST /api/v1/ocr`** — app gửi ảnh (nén, ≤ 4MB, jpeg/png/webp) lên backend, backend dùng prompt trong `PROMPTS.md` và `ocr_service.py`. Không dùng ML Kit on-device vì script Latin sai dấu tiếng Việt nhiều.
-- Rate limit riêng 20 lượt/ngày/IP, không trừ quota tóm tắt; lỗi `FILE_TOO_LARGE` (413), `FILE_UNSUPPORTED`, `OCR_NO_TEXT`, `RATE_LIMITED` (429).
+- **Sổ lượt riêng cho OCR (áp dụng 2026-11-22):** khách **1**/ngày, tài khoản **2**/ngày, ghi vào `usage_quota` với `usage_type = 'OCR'`; không trừ lượt tóm tắt. Bộ chặn `Flask-Limiter` "20 per day" theo RAM/IP từng đứng ở route này đã **gỡ** — để hai bộ đếm cùng chặn thì bộ đếm RAM thắng và ghi nợ sai người (tiền lệ bước 2.5: không bao giờ hai bộ đếm, không bao giờ bằng 0).
+- OCR không có đường fallback: nếu **ngân sách lời gọi AI toàn cục** (mục 5.5) đã cạn, `/ocr` trả 503 `AI_UNAVAILABLE` — *"Công cụ quét ảnh tạm ngừng hôm nay vì máy chủ AI đã hết lượt. Vui lòng thử lại sau nửa đêm."* — câu khác hẳn 429 `QUOTA_EXCEEDED` "hết lượt của bạn", để app không gộp hai chuyện thành một.
+- Ảnh không nhận ra chữ (`OCR_NO_TEXT`) **không** tính lượt: lượt chỉ mất khi có văn bản thật.
+- Lỗi: `FILE_TOO_LARGE` (413), `FILE_UNSUPPORTED`, `OCR_NO_TEXT` (400), `QUOTA_EXCEEDED` (429), `AI_UNAVAILABLE` (503).
 - **Đã kiểm chứng (2026-11-09)** với `testdata/ocr_vi.jpg`: 200, 251 ký tự, 7,2s, dấu tiếng Việt chính xác toàn bộ.
 
 ### 5.4. Tạo Quiz (đã chốt)
@@ -190,7 +193,10 @@ TextSummarizerAI/
 - **Lưu (từ bước 3.3):** `quiz_service.save_quiz()` ghi một dòng `quiz_sessions` rồi N dòng `quiz_questions`
   trong **cùng một transaction**, `position` đánh từ 1; `options_enc` là `json.dumps` mảng 4 đáp án (giữ dấu tiếng Việt,
   không escape `\u`) rồi mới mã hóa. Hoặc đủ cả quiz, hoặc không có gì — DB không bao giờ giữ quiz thiếu câu.
-  Thứ tự chặn trong route là *chủ sở hữu → `original_length` ≥ 400 → đặt chỗ QUIZ → gọi AI → lưu*; AI lỗi hoặc DB lỗi thì hoàn đúng một lượt.
+  Thứ tự chặn trong route là *chủ sở hữu → `original_length` ≥ 400 → đồng hồ AI toàn cục → đặt chỗ QUIZ → gọi AI → lưu*;
+  AI lỗi hoặc DB lỗi thì hoàn đúng một lượt QUIZ (lượt toàn cục giữ vì lời gọi đã thật sự đốt key).
+  Khi đồng hồ toàn cục đã cạn thì **không đặt chỗ lượt QUIZ nào cả**, route trả 503 `AI_UNAVAILABLE` —
+  *"Tính năng tạo quiz tạm ngừng hôm nay vì máy chủ AI đã hết lượt. Vui lòng thử lại sau nửa đêm."*
 - API trả luôn `correct_index` và `explanation` (ứng dụng tự học, hiển thị đáp án ngay sau khi chọn). Khi nộp bài, backend **tính lại điểm** từ đáp án người dùng.
 - **Điểm:** thang 10, 1 chữ số thập phân: `score = correct / total * 10`, làm tròn **nửa lên** bằng `Decimal` + `ROUND_HALF_UP`.
   Bắt buộc dùng `Decimal` chứ không `round()`: `round(1/8*10, 1)` ra `1.2` (banker's rounding) trong khi 1/8 câu là độ dài quiz hoàn toàn bình thường.
@@ -207,23 +213,43 @@ TextSummarizerAI/
   `usage.quiz.used` vẫn 0, thiết bị khác 404 cả POST lẫn GET, `DELETE /summaries/{id}` xoá sạch `quiz_attempts` qua CASCADE.
 
 ### 5.5. Quota & định danh
-- **20 tóm tắt/ngày** và **20 quiz/ngày** cho mỗi chủ thể.
+- **Số lượt mỗi chủ thể, mỗi ngày** (chốt 2026-11-22, thay mức "20 tóm tắt + 20 quiz cho mọi chủ thể" từng ghi ở đây từ đầu):
+
+  | Loại | Khách `d:<device_id>` | Tài khoản `u:<user_id>` |
+  |---|---|---|
+  | Tóm tắt | 2 | 4 |
+  | Quiz | 1 | 2 |
+  | OCR | 1 | 2 |
+
+  Lý do rút xuống rất thấp so với trần cũ: **key Gemini free tier chỉ 20 lời gọi/ngày cho toàn bộ người dùng cộng chung** (xem dòng kế tiếp), nên mức 20/chủ thể trước đây tương đương "một người ăn hết hệ thống". Khách nhận mức thấp hơn tài khoản vì `X-Device-ID` đổi là bộ đếm reset lại từ đầu (mục 1.3 đã thừa nhận lỗ hổng này là chấp nhận được).
+  **Trạng thái áp dụng (2026-11-22):** bảng trên đã vào code, pytest xanh. Vai trò suy từ **tiền tố `owner_key`** (`d:` = khách, `u:` = tài khoản, `g:ai` = đồng hồ toàn cục) nên `limit_for(usage_type, owner)` không cần cột role nào; hằng số là `Config.GUEST_SUMMARY_LIMIT` / `GUEST_QUIZ_LIMIT` / `GUEST_OCR_LIMIT` và `ACCOUNT_*`, đọc từ env với mặc định đúng bảng này. **Chưa chạy migration trên Neon:** `usage_type` production vẫn chỉ nhận `SUMMARY`/`QUIZ`, nên OCR và đồng hồ AI chỉ thật sự ghi được sổ sau khi chủ dự án duyệt chạy `002_usage_type_ocr_ai.sql`.
 - **Hai con số này là trần phía người dùng, không phải năng lực phía server.** Key Gemini free tier chỉ 20 request/ngày cho một model, **cộng chung** tóm tắt + quiz + OCR (429 đo thật 2026-11-10: `generate_content_free_tier_requests, limit: 20`), và mỗi lần quiz retry tốn thêm 1, nghĩa là một mình `/summaries` cũng đủ làm key cạn trước khi hết quota của bất kỳ ai. Khi bật billing thì trần này tăng theo cấp paid; `usage_quota` vẫn là chỗ duy nhất chặn theo chủ thể.
+- **Đồng hồ lời gọi AI toàn cục: `DAILY_AI_CALL_LIMIT = 18`/ngày**, ghi trên **một dòng duy nhất** `owner_key='g:ai'`, `usage_type='AI'` của bảng `usage_quota` — không phải lượt của ai, mà là "hôm nay server còn được đốt bao nhiêu request Gemini". 18 = 20 của key trừ 2 để dành cho retry. Mọi route gọi AI đều giữ chỗ ở đây **trước** khi giữ lượt người dùng, và cách xử lý khi nó cạn khác nhau theo tính năng: tóm tắt lùi về bản TF-IDF và **không tốn lượt người dùng** (mục 5.6), quiz và OCR không có đường lùi nên trả 503 `AI_UNAVAILABLE` với câu "tạm ngừng hôm nay" riêng của từng tính năng. Dòng `g:ai` không bao giờ lộ trong `GET /usage` vì SELECT lọc theo `owner_key`.
 - Chủ thể (`owner_key`): người đã đăng nhập → `u:<user_id>`; khách → `d:<device_id>`.
 - Ngày tính theo múi giờ **Asia/Ho_Chi_Minh**, hiện thực bằng **offset cố định `+07:00`** (`timezone(timedelta(hours=7))`), không dùng `ZoneInfo`: Windows không có hệ thống zone database nên `ZoneInfo("Asia/Ho_Chi_Minh")` fail tới khi cài thêm `tzdata`, còn Render (Linux) lại chạy được — lệch môi trường như vậy dễ gây "test local hỏng, production đúng" và ngược lại. Việt Nam không có DST từ 1977 nên offset cố định cho ra cùng một mốc nửa đêm. Nếu sau này cần múi giờ theo từng người dùng thì chỉ đổi hằng số `VN_TZ` thành `ZoneInfo(user_tz)`.
-- Cách tính (chống bấm đúp/race): **đặt chỗ nguyên tử** trước khi gọi AI (SQL `INSERT ... ON CONFLICT DO UPDATE ... WHERE count < limit RETURNING`), nếu xử lý **thất bại** (lỗi validate sau đặt chỗ, lỗi hệ thống, `AI_UNAVAILABLE` của quiz) thì **hoàn lại** 1 lượt. Thành công (kể cả bằng fallback TF-IDF) thì giữ.
+- Cách tính (chống bấm đúp/race): **đặt chỗ nguyên tử** trước khi gọi AI (SQL `INSERT ... ON CONFLICT DO UPDATE ... WHERE count < limit RETURNING`), nếu xử lý **thất bại** (lỗi validate sau đặt chỗ, lỗi hệ thống, `AI_UNAVAILABLE` của quiz/OCR, `OCR_NO_TEXT`) thì **hoàn lại** 1 lượt. Thành công bằng bản Gemini thì giữ.
+  **Ngoại lệ TF-IDF (chốt 2026-11-22):** bản tóm tắt lưu thành công nhưng `source != "gemini"` thì **hoàn lượt người dùng**, vì bản rẻ do thuật toán ở máy tạo ra, không đốt lời gọi Gemini nào của người này. Matrix hoàn lượt là:
+
+  | Chuyện xảy ra | Lượt người dùng | Đồng hồ `g:ai` |
+  |---|---|---|
+  | Gemini tạo bản tóm tắt, lưu OK | giữ | giữ |
+  | Gemini fail → TF-IDF, lưu OK | **hoàn** | giữ (lời gọi fail vẫn thật) |
+  | Đồng hồ `g:ai` đã cạn → TF-IDF, lưu OK | **không trừ ngay từ đầu** | không đổi (bị chặn ở `count < limit`, count không tăng thêm) |
+  | Người dùng hết lượt trước khi gọi AI | không đổi | **hoàn** (chưa có lời gọi nào) |
+  | Quiz/OCR fail sau khi gọi AI | **hoàn** | giữ |
 - Hết quota: `QUOTA_EXCEEDED` (429) — *"Bạn đã dùng hết quota trong ngày. Vui lòng quay lại vào ngày mai."*
 - Lưu trong **bảng DB `usage_quota`** (không dùng bộ nhớ RAM). `Flask-Limiter` chỉ chống spam theo IP (ví dụ 30 request/phút/IP; auth endpoints chặt hơn: 5/phút/IP).
-- **Ngoại lệ tạm thời (2026-11-10, phục vụ deploy sớm trước GĐ2):** vì GĐ1 chưa có DB, `Flask-Limiter` được dùng luôn cho mức **20 tóm tắt/ngày** và **20 OCR/ngày**, với `key_func` lấy **`X-Device-ID`** (fallback IP khi header vắng) chứ không theo IP — đứng sau proxy Render thì mọi user chung một IP egress, key theo IP sẽ gộp toàn bộ người dùng thành một. Hai giới hạn `per day` này là **cửa sổ rolling 24h trong RAM**, không phải mốc nửa đêm +07, và **Reset khi server khởi động lại hoặc thức dậy sau cold start**. Sang GĐ2, `quota_service.py` + bảng `usage_quota` thay thế hoàn toàn (đặt chỗ nguyên tử, đúng mốc nửa đêm +07, không mất khi restart); `Flask-Limiter` khi đó quay về đúng vai trò chống spam phút. **Trạng thái từ bước 2.5:** `POST /summaries` đã chuyển hẳn sang `quota_service` + bảng `usage_quota` (đặt chỗ trước khi gọi AI, hoàn lại khi xử lý thất bại) và `@limiter.limit("20 per day")` trên route bị bỏ trong chính bước đó — không có lúc nào endpoint bị hai bộ đếm cùng chặn, hoặc không bộ đếm nào. `POST /ocr` vẫn dùng `20 per day` của Flask-Limiter vì ràng buộc `usage_type` trong schema chỉ nhận `SUMMARY`/`QUIZ`; thêm giá trị OCR là sửa schema nên để GĐ3.
+- **Ngoại lệ tạm thời (2026-11-10, phục vụ deploy sớm trước GĐ2):** vì GĐ1 chưa có DB, `Flask-Limiter` được dùng luôn cho mức **20 tóm tắt/ngày** và **20 OCR/ngày**, với `key_func` lấy **`X-Device-ID`** (fallback IP khi header vắng) chứ không theo IP — đứng sau proxy Render thì mọi user chung một IP egress, key theo IP sẽ gộp toàn bộ người dùng thành một. Hai giới hạn `per day` này là **cửa sổ rolling 24h trong RAM**, không phải mốc nửa đêm +07, và **Reset khi server khởi động lại hoặc thức dậy sau cold start**. Sang GĐ2, `quota_service.py` + bảng `usage_quota` thay thế hoàn toàn (đặt chỗ nguyên tử, đúng mốc nửa đêm +07, không mất khi restart); `Flask-Limiter` khi đó quay về đúng vai trò chống spam phút. **Trạng thái từ bước 2.5:** `POST /summaries` đã chuyển hẳn sang `quota_service` + bảng `usage_quota` (đặt chỗ trước khi gọi AI, hoàn lại khi xử lý thất bại) và `@limiter.limit("20 per day")` trên route bị bỏ trong chính bước đó — không có lúc nào endpoint bị hai bộ đếm cùng chặn, hoặc không bộ đếm nào. `POST /ocr` đã theo cùng bước 2.5 vào 2026-11-22: `@limiter.limit("20 per day")` bị bỏ trong chính thay đổi thêm sổ lượt OCR, không có lúc nào route bị hai bộ đếm cùng chặn hoặc không bộ đếm nào. `Flask-Limiter` từ đó chỉ còn vai trò chống spam phút trên mọi route.
 - Header `X-Device-ID` (UUID v4) bắt buộc với mọi endpoint nghiệp vụ; sai định dạng → `INVALID_DEVICE_ID`.
 
 ### 5.6. Fallback tóm tắt
-- Điều kiện chuyển sang TF-IDF: Gemini timeout (15s), lỗi mạng, hết hạn mức, bị chặn safety, trả rỗng, hoặc JSON hỏng sau 1 lần retry.
+- Điều kiện chuyển sang TF-IDF: **đồng hồ `g:ai` 18/ngày đã cạn** (khi đó không gọi Gemini lần nào, `use_ai=False`, và không trừ lượt người dùng — xem matrix ở 5.5), hoặc Gemini timeout (15s), lỗi mạng, hết hạn mức, bị chặn safety, trả rỗng, JSON hỏng sau 1 lần retry.
 - Thuật toán: tách câu bằng regex (hỗ trợ dấu `.!?…` và xuống dòng), chấm điểm câu bằng TF-IDF, lấy top-k theo `length`, **giữ nguyên thứ tự gốc**. Không dùng stopword tiếng Anh cho tiếng Việt.
 - Số câu lấy = tỷ lệ % số câu bản gốc theo mốc (12% / 22% / 35%), kẹp trong `[2–5]` / `[3–8]` / `[5–12]`; văn bản chỉ có 1–2 câu thì lấy toàn bộ.
 - **Định dạng output fallback (chốt 2026-11-07):** các câu được đánh số `1. `, `2. ` trên từng dòng. Bản Gemini mới là đoạn văn liền mạch, nên người dùng nhìn là biết kết quả đến từ thuật toán chứ không phải AI. Đây là ngoại lệ có chủ đích của quy tắc "1 đoạn văn duy nhất" ở mục 1.2.
 - `title` fallback = câu đầu cắt ≤ 60 ký tự; `description` = 120 ký tự đầu của bản tóm tắt. Phần "ý chính" có thể bỏ.
 - Response luôn có `source: "gemini" | "tfidf"`.
+- **App hiển thị bản fallback bằng lời thông báo, không phải cảnh báo (chốt 2026-11-22):** thẻ kết quả ở Home khi `source == "tfidf"` kèm một dòng chữ phụ, màu `textSecondaryColor`, không icon lỗi — "Bản này dùng chế độ rút gọn của máy chủ nên văn phong đơn giản hơn bình thường. Lượt của bạn không bị trừ; hãy bấm "Tóm tắt văn bản" lại khi máy chủ AI rảnh để nhận bản đầy đủ." Lý do không được dùng màu đỏ/cảnh báo: hai nguyên nhân ra bản này (key cạn, Gemini lỗi) đều không phải lỗi của người dùng, và lượt của họ đã được hoàn nên nói "cảnh báo" là nói sai.
 
 ### 5.7. Quyền sở hữu & truy cập (chống IDOR)
 - Danh tính người gọi: có JWT hợp lệ → `user_id`; ngược lại dùng `X-Device-ID`.
