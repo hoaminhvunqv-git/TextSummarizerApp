@@ -93,6 +93,8 @@ def test_summary_route_still_succeeds_when_usage_read_fails():
     with patch.object(GeminiService, "summarize", return_value=_fake_ai_result()), patch.object(
         history_service, "save_summary", return_value=(12, iso_in_vn(now_vn()))
     ), patch.object(quota_service, "reserve"), patch.object(
+        quota_service, "reserve_ai_call"
+    ), patch.object(
         quota_service, "get_usage", side_effect=RuntimeError("DB đứt")
     ), patch.object(quota_service, "refund") as refund:
         resp = client.post(
@@ -103,7 +105,11 @@ def test_summary_route_still_succeeds_when_usage_read_fails():
 
     assert resp.status_code == 201
     data = resp.get_json()["data"]
-    assert data["usage"] == {"summary_remaining": None, "quiz_remaining": None}
+    assert data["usage"] == {
+        "summary_remaining": None,
+        "quiz_remaining": None,
+        "ocr_remaining": None,
+    }
     # Bản ghi đã lưu thành công thì tuyệt đối không được hoàn lượt.
     refund.assert_not_called()
 

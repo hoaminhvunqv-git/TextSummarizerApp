@@ -30,9 +30,22 @@ def read_testdata(filename: str) -> str:
     return (TESTDATA_DIR / filename).read_text(encoding="utf-8")
 
 
-def fake_gemini_result(text: str, length: str = "medium"):
-    """Giả lập phản hồi Gemini để test route không gọi API thật (không tốn quota)."""
+def fake_gemini_result(text: str, length: str = "medium", use_ai: bool = True):
+    """Giả lập phản hồi Gemini để test route không gọi API thật (không tốn quota).
+
+    `use_ai=False` mô phỏng đúng đường lùi của SPEC 5.5: máy chủ hết ngân sách AI
+    thì bản trả về là TF-IDF, không phải bản Gemini.
+    """
     language = detect_language(text)
+    if not use_ai:
+        return {
+            "title": "Tiêu đề kiểm thử" if language == "vi" else "Test title",
+            "description": "Mô tả kiểm thử." if language == "vi" else "Test description.",
+            "summary": "1. Ý chính. 2. Ý phụ." if language == "vi" else "1. Main point. 2. Detail.",
+            "language": language,
+            "source": "tfidf",
+            "original_length": len(text),
+        }
     return {
         "title": "Tiêu đề kiểm thử" if language == "vi" else "Test title",
         "description": "Mô tả kiểm thử." if language == "vi" else "Test description.",
@@ -64,38 +77,79 @@ class FakeStore:
     """quota_service + history_service trong bộ nhớ.
 
     Test route không được chạm Neon thật và cũng không được đốt Gemini key, nên
-    mọi lời gọi xuống tầng lưu trữ đều đi qua đây.
+    mọi lời gọi xuống tầng lưu trữ đều đi qua đây. Trần lấy theo prefix owner
+    (`d:` khách, `u:` tài khoản) giống hệt `quota_service.limit_for`.
     """
 
     def __init__(self):
         self.used = {}
         self.rows = []
         self.calls = []
-        self.summary_limit = Config.DAILY_SUMMARY_LIMIT
+        self.summary_limit = Config.GUEST_SUMMARY_LIMIT
+        self.quiz_limit = Config.GUEST_QUIZ_LIMIT
+        self.ocr_limit = Config.GUEST_OCR_LIMIT
+        self.ai_limit = Config.DAILY_AI_CALL_LIMIT
+        self.ai_used = 0
+
+    def _limit(self, owner, usage_type):
+        if usage_type == quota_service.USAGE_AI:
+            return self.ai_limit
+        guest = owner.startswith("d:")
+        if usage_type == quota_service.USAGE_SUMMARY:
+            return self.summary_limit if guest else Config.ACCOUNT_SUMMARY_LIMIT
+        if usage_type == quota_service.USAGE_QUIZ:
+            return self.quiz_limit if guest else Config.ACCOUNT_QUIZ_LIMIT
+        if usage_type == quota_service.USAGE_OCR:
+            return self.ocr_limit if guest else Config.ACCOUNT_OCR_LIMIT
+        raise AssertionError(f"usage_type ngoài dự kiến: {usage_type}")
 
     def reserve(self, owner, usage_type, day=None):
-        self.calls.append(("reserve", owner))
-        if usage_type != quota_service.USAGE_SUMMARY:
-            return 0
-        count = self.used.get(owner, 0)
-        if count >= self.summary_limit:
+        if usage_type == quota_service.USAGE_AI:
+            self.calls.append(("reserve-ai", owner))
+            if self.ai_used >= self.ai_limit:
+                raise AppError(ErrorCode.QUOTA_EXCEEDED)
+            self.ai_used += 1
+            return self.ai_used
+        self.calls.append(("reserve", owner, usage_type))
+        limit = self._limit(owner, usage_type)
+        key = (owner, usage_type)
+        count = self.used.get(key, 0)
+        if count >= limit:
             raise AppError(ErrorCode.QUOTA_EXCEEDED)
-        self.used[owner] = count + 1
+        self.used[key] = count + 1
         return count + 1
 
     def refund(self, owner, usage_type, day=None):
-        self.calls.append(("refund", owner))
-        if usage_type == quota_service.USAGE_SUMMARY:
-            self.used[owner] = max(self.used.get(owner, 0) - 1, 0)
+        self.calls.append(("refund", owner, usage_type))
+        if usage_type == quota_service.USAGE_AI:
+            self.ai_used = max(self.ai_used - 1, 0)
+            return
+        key = (owner, usage_type)
+        self.used[key] = max(self.used.get(key, 0) - 1, 0)
+
+    def reserve_ai_call(self, day=None):
+        return self.reserve(quota_service.AI_OWNER, quota_service.USAGE_AI, day)
+
+    def refund_ai_call(self, day=None):
+        self.refund(quota_service.AI_OWNER, quota_service.USAGE_AI, day)
 
     def get_usage(self, owner, day=None):
-        used = self.used.get(owner, 0)
-        limit = self.summary_limit
-        return {
-            "summary": {"used": used, "limit": limit, "remaining": max(limit - used, 0)},
-            "quiz": {"used": 0, "limit": Config.DAILY_QUIZ_LIMIT, "remaining": Config.DAILY_QUIZ_LIMIT},
-            "resets_at": quota_service.resets_at(),
+        limits = {
+            "summary": self._limit(owner, quota_service.USAGE_SUMMARY),
+            "quiz": self._limit(owner, quota_service.USAGE_QUIZ),
+            "ocr": self._limit(owner, quota_service.USAGE_OCR),
         }
+        types = {
+            "summary": quota_service.USAGE_SUMMARY,
+            "quiz": quota_service.USAGE_QUIZ,
+            "ocr": quota_service.USAGE_OCR,
+        }
+        data = {}
+        for key, limit in limits.items():
+            used = self.used.get((owner, types[key]), 0)
+            data[key] = {"used": used, "limit": limit, "remaining": max(limit - used, 0)}
+        data["resets_at"] = quota_service.resets_at()
+        return data
 
     def save_summary(self, result, text, device_id=None, user_id=None):
         self.calls.append(("save", device_id))
@@ -108,6 +162,8 @@ def store(monkeypatch):
     fake = FakeStore()
     monkeypatch.setattr(quota_service, "reserve", fake.reserve)
     monkeypatch.setattr(quota_service, "refund", fake.refund)
+    monkeypatch.setattr(quota_service, "reserve_ai_call", fake.reserve_ai_call)
+    monkeypatch.setattr(quota_service, "refund_ai_call", fake.refund_ai_call)
     monkeypatch.setattr(quota_service, "get_usage", fake.get_usage)
     monkeypatch.setattr(history_service, "save_summary", fake.save_summary)
     return fake
@@ -144,7 +200,11 @@ def test_summary_vi_success(client, mock_gemini):
     # SPEC 1.2 (Phương án A): bản tóm tắt chỉ là 1 đoạn văn, không gạch đầu dòng
     assert "\n" not in data["summary"]
     assert "- " not in data["summary"]
-    assert data["usage"] == {"summary_remaining": 19, "quiz_remaining": 20}
+    assert data["usage"] == {
+        "summary_remaining": Config.GUEST_SUMMARY_LIMIT - 1,
+        "quiz_remaining": Config.GUEST_QUIZ_LIMIT,
+        "ocr_remaining": Config.GUEST_OCR_LIMIT,
+    }
 
 
 def test_summary_persists_for_the_calling_device(client, mock_gemini, store):
@@ -316,11 +376,11 @@ def test_health_exempt_from_rate_limit():
 
 
 def test_daily_summary_limit_is_per_device(client, mock_gemini, store):
-    """20 lượt/ngày do `usage_quota` chặn (không còn Flask-Limiter), vẫn chốt theo X-Device-ID."""
+    """Khách bị `usage_quota` chặn ở 2 lượt/ngày (SPEC 5.5), chốt theo X-Device-ID."""
     text = read_testdata("en_400.txt")
     other_device = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
 
-    for i in range(Config.DAILY_SUMMARY_LIMIT):
+    for i in range(Config.GUEST_SUMMARY_LIMIT):
         resp = post_summary(client, text, "short")
         assert resp.status_code == 201, f"lượt {i + 1} bị chặn sớm"
 
@@ -328,7 +388,7 @@ def test_daily_summary_limit_is_per_device(client, mock_gemini, store):
     assert resp.status_code == 429
     assert resp.get_json()["error_code"] == "QUOTA_EXCEEDED"
     # Hết lượt phải chặn trước khi gọi AI, không đốt key Gemini cho request vô ích.
-    assert mock_gemini.call_count == Config.DAILY_SUMMARY_LIMIT
+    assert mock_gemini.call_count == Config.GUEST_SUMMARY_LIMIT
 
     resp = post_summary(
         client, text, "short",
@@ -365,8 +425,11 @@ def test_gemini_failure_refunds_the_slot(client, store):
 
     assert resp.status_code == 500
     assert resp.get_json()["error_code"] == "INTERNAL_ERROR"
-    assert ("refund", f"d:{DEVICE_ID}") in store.calls
-    assert store.used.get(f"d:{DEVICE_ID}", 0) == 0
+    assert ("refund", f"d:{DEVICE_ID}", quota_service.USAGE_SUMMARY) in store.calls
+    assert store.used.get((f"d:{DEVICE_ID}", quota_service.USAGE_SUMMARY), 0) == 0
+    # Lời gọi đó đã thật sự chạm key nên đồng hồ toàn cục GIỮ lại: hoàn nó mới là
+    # ăn gian ngân sách AI của những người dùng khác trong ngày.
+    assert store.ai_used == 1
 
 
 def test_save_failure_refunds_the_slot(client, mock_gemini, store, monkeypatch):
@@ -377,12 +440,63 @@ def test_save_failure_refunds_the_slot(client, mock_gemini, store, monkeypatch):
     resp = post_summary(client, read_testdata("vi_1200.txt"), "short")
 
     assert resp.status_code == 500
-    assert store.used.get(f"d:{DEVICE_ID}", 0) == 0
+    assert store.used.get((f"d:{DEVICE_ID}", quota_service.USAGE_SUMMARY), 0) == 0
 
 
 def test_quota_is_booked_before_calling_ai(client, mock_gemini, store):
     post_summary(client, read_testdata("vi_1200.txt"), "short")
 
-    assert store.calls[0] == ("reserve", f"d:{DEVICE_ID}")
-    assert store.calls[1] == ("save", DEVICE_ID)
+    assert store.calls[0] == ("reserve-ai", quota_service.AI_OWNER)
+    assert store.calls[1] == ("reserve", f"d:{DEVICE_ID}", quota_service.USAGE_SUMMARY)
+    assert store.calls[2] == ("save", DEVICE_ID)
     mock_gemini.assert_called_once()
+
+
+def test_tfidf_result_returns_the_user_slot(client, store):
+    """Bản rẻ không tiêu lời gọi Gemini nào của người này -> không bị trừ lượt (SPEC 5.5).
+
+    Route vẫn 201 và vẫn lưu lịch sử; chỉ con số lượt là quay về chỗ cũ.
+    """
+    with patch.object(GeminiService, "get_client", return_value=None):
+        resp = post_summary(client, read_testdata("vi_1200.txt"))
+
+    assert resp.status_code == 201
+    assert resp.get_json()["data"]["source"] == "tfidf"
+    assert store.used.get((f"d:{DEVICE_ID}", quota_service.USAGE_SUMMARY), 0) == 0
+    assert ("refund", f"d:{DEVICE_ID}", quota_service.USAGE_SUMMARY) in store.calls
+
+
+def test_exhausted_ai_budget_falls_back_without_spending_a_slot(client, mock_gemini, store):
+    """Key cạn (18 lời gọi/ngày) là sự cố của server, không phải của người dùng.
+
+    Expected: 201 bằng TF-IDF, `use_ai=False` để không gọi Gemini dù một lần, và
+    tuyệt đối không đụng tới `usage_quota` của chủ thể nào.
+    """
+    store.ai_used = Config.DAILY_AI_CALL_LIMIT
+
+    resp = post_summary(client, read_testdata("vi_1200.txt"))
+
+    assert resp.status_code == 201
+    data = resp.get_json()["data"]
+    assert data["source"] == "tfidf"
+    assert mock_gemini.call_args.kwargs["use_ai"] is False
+    assert store.used == {}
+    assert [c[0] for c in store.calls] == ["reserve-ai", "save"]
+
+
+def test_user_quota_exhaustion_gives_the_global_clock_back(client, mock_gemini, store):
+    """Hết lượt cá nhân => chưa gọi AI => đồng hồ chung phải được hoàn, không âm.
+
+    Nếu không hoàn, một người bấm lại nhiều lần sẽ khóa cả server với những người
+    dùng khác trong cùng một ngày.
+    """
+    store.summary_limit = 1
+
+    first = post_summary(client, read_testdata("vi_1200.txt"))
+    second = post_summary(client, read_testdata("vi_1200.txt"))
+
+    assert first.status_code == 201
+    assert second.status_code == 429
+    assert second.get_json()["error_code"] == "QUOTA_EXCEEDED"
+    assert store.ai_used == 1
+    assert ("refund", quota_service.AI_OWNER, quota_service.USAGE_AI) in store.calls

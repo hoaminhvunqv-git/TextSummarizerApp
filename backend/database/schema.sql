@@ -101,7 +101,7 @@ CREATE INDEX IF NOT EXISTS idx_otp_expires      ON otp_codes (expires_at);
 CREATE TABLE IF NOT EXISTS usage_quota (
     id         BIGSERIAL PRIMARY KEY,
     owner_key  VARCHAR(120) NOT NULL,
-    usage_type VARCHAR(20)  NOT NULL CHECK (usage_type IN ('SUMMARY','QUIZ')),
+    usage_type VARCHAR(20)  NOT NULL CHECK (usage_type IN ('SUMMARY','QUIZ','OCR','AI')),
     usage_date DATE         NOT NULL,
     count      INT          NOT NULL DEFAULT 0,
     UNIQUE (owner_key, usage_type, usage_date)

@@ -16,8 +16,9 @@ HEADERS = {"X-Device-ID": DEVICE_ID, "X-App-Version": "1.0.0"}
 ENDPOINT = "/api/v1/usage"
 
 SAMPLE = {
-    "summary": {"used": 1, "limit": 20, "remaining": 19},
-    "quiz": {"used": 0, "limit": 20, "remaining": 20},
+    "summary": {"used": 1, "limit": 2, "remaining": 1},
+    "quiz": {"used": 0, "limit": 1, "remaining": 1},
+    "ocr": {"used": 1, "limit": 1, "remaining": 0},
     "resets_at": "2026-11-11T00:00:00+07:00",
 }
 

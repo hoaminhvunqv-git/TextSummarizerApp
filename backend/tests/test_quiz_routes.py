@@ -69,8 +69,11 @@ class FakeStore:
     def __init__(self):
         self.calls = []
         self.quiz_used = 0
-        self.summary_limit = Config.DAILY_SUMMARY_LIMIT
-        self.quiz_limit = Config.DAILY_QUIZ_LIMIT
+        self.summary_limit = Config.GUEST_SUMMARY_LIMIT
+        self.quiz_limit = Config.GUEST_QUIZ_LIMIT
+        self.ocr_limit = Config.GUEST_OCR_LIMIT
+        self.ai_limit = Config.DAILY_AI_CALL_LIMIT
+        self.ai_used = 0
         self.original_length = len(ORIGINAL)
         self.save_error = None
 
@@ -108,11 +111,25 @@ class FakeStore:
         if usage_type == quota_service.USAGE_QUIZ:
             self.quiz_used = max(self.quiz_used - 1, 0)
 
+    def reserve_ai_call(self, day=None):
+        """Đồng hồ Gemini toàn cục: một dòng `g:ai` duy nhất cho cả server."""
+        self.calls.append(("reserve-ai", quota_service.AI_OWNER, quota_service.USAGE_AI))
+        if self.ai_used >= self.ai_limit:
+            raise AppError(ErrorCode.QUOTA_EXCEEDED)
+        self.ai_used += 1
+        return self.ai_used
+
+    def refund_ai_call(self, day=None):
+        self.calls.append(("refund-ai", quota_service.AI_OWNER, quota_service.USAGE_AI))
+        self.ai_used = max(self.ai_used - 1, 0)
+
     def get_usage(self, owner, day=None):
+        summary_remaining = max(self.summary_limit - 1, 0)
         return {
-            "summary": {"used": 1, "limit": self.summary_limit, "remaining": 19},
+            "summary": {"used": 1, "limit": self.summary_limit, "remaining": summary_remaining},
             "quiz": {"used": self.quiz_used, "limit": self.quiz_limit,
                      "remaining": max(self.quiz_limit - self.quiz_used, 0)},
+            "ocr": {"used": 0, "limit": self.ocr_limit, "remaining": self.ocr_limit},
             "resets_at": quota_service.resets_at(),
         }
 
@@ -192,6 +209,8 @@ def store(monkeypatch):
     monkeypatch.setattr(history_service, "get_summary", fake.get_summary)
     monkeypatch.setattr(quota_service, "reserve", fake.reserve)
     monkeypatch.setattr(quota_service, "refund", fake.refund)
+    monkeypatch.setattr(quota_service, "reserve_ai_call", fake.reserve_ai_call)
+    monkeypatch.setattr(quota_service, "refund_ai_call", fake.refund_ai_call)
     monkeypatch.setattr(quota_service, "get_usage", fake.get_usage)
     monkeypatch.setattr(quiz_service, "save_quiz", fake.save_quiz)
     monkeypatch.setattr(quiz_service, "list_quizzes", fake.list_quizzes)
@@ -225,7 +244,11 @@ def test_create_quiz_returns_the_api_shape(client, store, ai):
     }
     assert data["id"] == 5 and data["summary_id"] == 12
     assert data["questions"] == QUESTIONS
-    assert data["usage"] == {"summary_remaining": 19, "quiz_remaining": 19}
+    assert data["usage"] == {
+        "summary_remaining": max(store.summary_limit - 1, 0),
+        "quiz_remaining": max(store.quiz_limit - 1, 0),
+        "ocr_remaining": store.ocr_limit,
+    }
 
 
 def test_create_quiz_accepts_empty_json_body(client, store, ai):
@@ -240,11 +263,13 @@ def test_create_quiz_passes_stored_text_to_ai(client, store, ai):
     ai.assert_called_once_with(ORIGINAL, SUMMARY_TEXT, "vi")
 
 
-def test_create_quiz_order_is_owner_then_length_then_reserve(client, store, ai):
+def test_create_quiz_order_is_owner_length_ai_clock_then_slot(client, store, ai):
+    """Xấp xỉ một request: chủ sở hữu -> độ dài -> đồng hồ AI -> lượt QUIZ -> AI -> lưu."""
     client.post(CREATE_PATH, headers=headers(DEVICE_A))
 
-    assert kinds(store) == ["get_summary", "reserve", "save"]
-    assert store.calls[1] == ("reserve", f"d:{DEVICE_A}", quota_service.USAGE_QUIZ)
+    assert kinds(store) == ["get_summary", "reserve-ai", "reserve", "save"]
+    assert store.calls[2] == ("reserve", f"d:{DEVICE_A}", quota_service.USAGE_QUIZ)
+    assert store.ai_used == 1
 
 
 def test_short_text_is_rejected_before_reserve(client, store, ai):
@@ -288,8 +313,10 @@ def test_ai_failure_refunds_exactly_one_quiz_slot(client, store, ai, error):
     resp = client.post(CREATE_PATH, headers=headers(DEVICE_A))
 
     assert resp.status_code == (503 if isinstance(error, AppError) else 500)
-    assert kinds(store) == ["get_summary", "reserve", "refund"]
+    assert kinds(store) == ["get_summary", "reserve-ai", "reserve", "refund"]
     assert store.quiz_used == 0
+    # Đồng hồ toàn cục giữ lại: lời gọi đã thật sự chạm tới key.
+    assert store.ai_used == 1
 
 
 def test_save_failure_refunds_even_though_ai_succeeded(client, store, ai):
@@ -298,28 +325,53 @@ def test_save_failure_refunds_even_though_ai_succeeded(client, store, ai):
     resp = client.post(CREATE_PATH, headers=headers(DEVICE_A))
 
     assert resp.status_code == 500
-    assert kinds(store) == ["get_summary", "reserve", "save", "refund"]
+    assert kinds(store) == ["get_summary", "reserve-ai", "reserve", "save", "refund"]
     assert store.quiz_used == 0
 
 
 def test_exhausted_quiz_quota_calls_no_ai(client, store, ai):
-    store.quiz_used = Config.DAILY_QUIZ_LIMIT
+    store.quiz_used = Config.GUEST_QUIZ_LIMIT
 
     resp = client.post(CREATE_PATH, headers=headers(DEVICE_A))
 
     assert resp.status_code == 429
     assert resp.get_json()["error_code"] == ErrorCode.QUOTA_EXCEEDED
-    assert kinds(store) == ["get_summary", "reserve"]
+    assert kinds(store) == ["get_summary", "reserve-ai", "reserve", "refund-ai"]
     ai.assert_not_called()
 
 
-def test_failed_reserve_is_not_refunded(client, store, ai):
-    """Chưa đặt được chỗ thì không được hoàn: hoàn sẽ trừ nhầm lượt của lần trước."""
-    store.quiz_used = Config.DAILY_QUIZ_LIMIT
+def test_failed_slot_reserve_only_returns_the_global_clock(client, store, ai):
+    """Chưa đặt được lượt cá nhân => chưa gọi AI => chỉ hoàn đồng hồ chung.
+
+    Ngược lại, hoàn lượt QUIZ sẽ trừ nhầm lượt của lần trước vì lần này chưa trừ
+    của ai cả.
+    """
+    store.quiz_used = Config.GUEST_QUIZ_LIMIT
 
     client.post(CREATE_PATH, headers=headers(DEVICE_A))
 
-    assert "refund" not in kinds(store)
+    assert ("refund", f"d:{DEVICE_A}", quota_service.USAGE_QUIZ) not in store.calls
+    assert ("refund-ai", quota_service.AI_OWNER, quota_service.USAGE_AI) in store.calls
+    assert store.ai_used == 0
+
+
+def test_exhausted_key_pauses_quiz_without_spending_a_slot(client, store, ai):
+    """18 lời gọi của key là trần phía server: phải là 503, không phải 429.
+
+    Hai message khác nhau có chủ đích (SPEC 5.5) — "bạn hết lượt" và "máy chủ tạm
+    ngừng" không được phép dồn vào một thông báo trên app.
+    """
+    store.ai_used = Config.DAILY_AI_CALL_LIMIT
+
+    resp = client.post(CREATE_PATH, headers=headers(DEVICE_A))
+
+    assert resp.status_code == 503
+    payload = resp.get_json()
+    assert payload["error_code"] == ErrorCode.AI_UNAVAILABLE
+    assert "máy chủ AI đã hết lượt" in payload["message"]
+    assert store.quiz_used == 0
+    assert kinds(store) == ["get_summary", "reserve-ai"]
+    ai.assert_not_called()
 
 
 def test_refund_error_does_not_hide_ai_error(client, store, ai, monkeypatch):

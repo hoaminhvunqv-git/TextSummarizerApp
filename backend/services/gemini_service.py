@@ -252,33 +252,42 @@ class GeminiService:
         }
 
     @classmethod
-    def summarize(cls, text: str, length: str = "medium") -> Dict[str, Any]:
+    def summarize(cls, text: str, length: str = "medium", use_ai: bool = True) -> Dict[str, Any]:
         """Thực hiện tóm tắt văn bản.
 
         Tự động retry 1 lần khi có lỗi.
         Nếu sau 1 lần retry vẫn lỗi: Tự động fallback sang TfidfService.
+
+        `use_ai=False` là đường lùi khi đồng hồ AI toàn cục 18/ngày đã chạm
+        (SPEC 5.5): đi thẳng sang TF-IDF, không gọi Gemini dù chỉ một lần, nên
+        request không đốt nốt phần còn lại của key.
         """
         start_time = time.perf_counter()
         normalized_text = normalize_text(text)
         max_retries = Config.GEMINI_MAX_RETRY  # 1
 
-        for attempt in range(max_retries + 1):
-            try:
-                result = cls._call_gemini_api(normalized_text, length)
-                elapsed = time.perf_counter() - start_time
-                # Tuân thủ CLAUDE.md: Chỉ log thời gian, độ dài, nguồn, không log văn bản người dùng
-                logger.info(
-                    f"Tóm tắt thành công qua gemini | length={len(normalized_text)} | time={elapsed:.2f}s"
-                )
-                return result
-            except Exception as e:
-                # Không log str(e): thông báo lỗi của SDK có thể chứa nội dung văn bản người dùng
-                logger.warning(
-                    f"Gemini gọi thất bại (lần thử {attempt + 1}/{max_retries + 1}): {type(e).__name__}"
-                )
+        if use_ai:
+            for attempt in range(max_retries + 1):
+                try:
+                    result = cls._call_gemini_api(normalized_text, length)
+                    elapsed = time.perf_counter() - start_time
+                    # Tuân thủ CLAUDE.md: Chỉ log thời gian, độ dài, nguồn, không log văn bản người dùng
+                    logger.info(
+                        f"Tóm tắt thành công qua gemini | length={len(normalized_text)} | time={elapsed:.2f}s"
+                    )
+                    return result
+                except Exception as e:
+                    # Không log str(e): thông báo lỗi của SDK có thể chứa nội dung văn bản người dùng
+                    logger.warning(
+                        f"Gemini gọi thất bại (lần thử {attempt + 1}/{max_retries + 1}): {type(e).__name__}"
+                    )
 
-        # Khi hết số lần retry mà vẫn lỗi -> Chuyển sang Fallback TF-IDF
-        logger.info("Chuyển sang fallback TF-IDF do Gemini không khả dụng.")
+        # Hết retry, hoặc key đã cạn từ đầu -> bản TF-IDF vẫn trả về 201 bình thường.
+        logger.info(
+            "Chuyển sang fallback TF-IDF do trần lời gọi AI toàn cục."
+            if not use_ai
+            else "Chuyển sang fallback TF-IDF do Gemini không khả dụng."
+        )
         fallback_result = TfidfService.summarize(normalized_text, length)
         elapsed = time.perf_counter() - start_time
         logger.info(

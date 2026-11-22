@@ -112,8 +112,9 @@ def fake(monkeypatch):
         quota_service,
         "get_usage",
         lambda owner, day=None: {
-            "summary": {"used": 1, "limit": Config.DAILY_SUMMARY_LIMIT, "remaining": 19},
-            "quiz": {"used": 0, "limit": Config.DAILY_QUIZ_LIMIT, "remaining": 20},
+            "summary": {"used": 1, "limit": Config.GUEST_SUMMARY_LIMIT, "remaining": 1},
+            "quiz": {"used": 0, "limit": Config.GUEST_QUIZ_LIMIT, "remaining": 1},
+            "ocr": {"used": 0, "limit": Config.GUEST_OCR_LIMIT, "remaining": 1},
             "resets_at": "2026-11-11T00:00:00+07:00",
         },
     )
@@ -215,7 +216,11 @@ def test_detail_returns_original_text_and_usage(client, fake):
     assert data["original_text"] == ORIGINAL
     assert data["summary"] == SUMMARY
     assert data["original_length"] == len(ORIGINAL)
-    assert data["usage"] == {"summary_remaining": 19, "quiz_remaining": 20}
+    assert data["usage"] == {
+        "summary_remaining": 1,
+        "quiz_remaining": 1,
+        "ocr_remaining": 1,
+    }
 
 
 def test_detail_of_another_device_is_404(client, fake):

@@ -50,8 +50,18 @@ class Config:
     MAX_CHARS = 30000
     MAX_FILE_MB = 10
     MAX_CONTENT_LENGTH = MAX_FILE_MB * 1024 * 1024
-    DAILY_SUMMARY_LIMIT = 20
-    DAILY_QUIZ_LIMIT = 20
+    # Trần lời gọi AI toàn cục là 18/ngày cho CẢ KHÁCH lẫn TÀI KHOẢN (SPEC 5.5), nên
+    # các mức dưới đây là trần phía người dùng, không phải năng lực phía server:
+    # tổng 4+2+2 của một tài khoản đã bằng nửa ngân sách key, và key free tier chỉ
+    # có 20 lời gọi/ngày cộng chung mọi tính năng. Khách bị chặn sớm hơn là có chủ đích.
+    GUEST_SUMMARY_LIMIT = int(os.getenv("GUEST_SUMMARY_LIMIT", 2))
+    GUEST_QUIZ_LIMIT = int(os.getenv("GUEST_QUIZ_LIMIT", 1))
+    GUEST_OCR_LIMIT = int(os.getenv("GUEST_OCR_LIMIT", 1))
+    ACCOUNT_SUMMARY_LIMIT = int(os.getenv("ACCOUNT_SUMMARY_LIMIT", 4))
+    ACCOUNT_QUIZ_LIMIT = int(os.getenv("ACCOUNT_QUIZ_LIMIT", 2))
+    ACCOUNT_OCR_LIMIT = int(os.getenv("ACCOUNT_OCR_LIMIT", 2))
+    # 20 lời gọi của key trừ 2 để dành cho retry (mỗi lần quiz retry tốn thêm 1).
+    DAILY_AI_CALL_LIMIT = int(os.getenv("DAILY_AI_CALL_LIMIT", 18))
 
     # Phân trang lịch sử (docs/API.md: GET /summaries?page=&limit=).
     HISTORY_PAGE_SIZE_DEFAULT = 20

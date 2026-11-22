@@ -1,7 +1,8 @@
 """Endpoints quiz theo docs/API.md: `/summaries/{id}/quizzes`, `/quizzes/{id}`, `/quizzes/{id}/attempts`.
 
-Thứ tự một request tạo quiz là **chủ sở hữu -> độ dài -> đặt chỗ -> gọi AI -> lưu DB**:
-hai bước đầu chặn trước nên yêu cầu sai không đốt lượt, và mọi lỗi từ AI hoặc
+Thứ tự một request tạo quiz là **chủ sở hữu -> độ dài -> đồng hồ AI toàn cục ->
+đặt chỗ QUIZ -> gọi AI -> lưu DB**: hai bước đầu chặn trước nên yêu cầu sai không
+đốt lượt, hết 18 lời gọi của key là 503 mà chưa trừ lượt ai, và mọi lỗi từ AI hoặc
 ghi DB được hoàn lại đúng một lượt (SPEC 5.5). Nộp bài thì ngược lại: **không** chạm
 `usage_quota` vì làm bài không tốn lượt (SPEC 5.4), chỉ không được tin điểm từ client.
 """
@@ -30,21 +31,29 @@ except ImportError:
 quiz_bp = Blueprint("quiz", __name__)
 logger = logging.getLogger("text_summarizer.quiz")
 
+# Key Gemini cạn (18 lời gọi toàn cục) khác với Gemini hỏng: message phải nói
+# "tạm ngừng hôm nay, sau nửa đêm" để app không dồn nó vào lỗi mạng.
+QUIZ_AI_PAUSED_MESSAGE = (
+    "Tính năng tạo quiz tạm ngừng hôm nay vì máy chủ AI đã hết lượt. "
+    "Vui lòng thử lại sau nửa đêm."
+)
+
 
 def _usage_block(owner: str, day=None) -> dict:
     """Quiz đã commit rồi nên hỏng khi đọc usage chỉ được phép làm thiếu nhãn lượt.
 
     Để nó nổ thì route biến một bộ câu hỏi đã tốn lượt thành 500, và người dùng
-    bấm lại là mất thêm lượt nữa. `usage` với hai số null là shape đã có từ GĐ1.
+    bấm lại là mất thêm lượt nữa. `usage` với các số null là shape đã có từ GĐ1.
     """
     try:
         usage = quota_service.get_usage(owner, day)
     except Exception as exc:
         logger.error(f"Không đọc được usage sau khi lưu quiz: {type(exc).__name__}")
-        return {"summary_remaining": None, "quiz_remaining": None}
+        return {"summary_remaining": None, "quiz_remaining": None, "ocr_remaining": None}
     return {
         "summary_remaining": usage["summary"]["remaining"],
         "quiz_remaining": usage["quiz"]["remaining"],
+        "ocr_remaining": usage["ocr"]["remaining"],
     }
 
 
@@ -54,6 +63,13 @@ def _refund_quietly(owner: str, day) -> None:
         quota_service.refund(owner, quota_service.USAGE_QUIZ, day)
     except Exception as exc:
         logger.error(f"Hoàn quota quiz thất bại: {type(exc).__name__}")
+
+
+def _refund_ai_quietly(day) -> None:
+    try:
+        quota_service.refund_ai_call(day)
+    except Exception as exc:
+        logger.error(f"Hoàn lượt AI toàn cục thất bại: {type(exc).__name__}")
 
 
 @quiz_bp.route("/api/v1/summaries/<int:summary_id>/quizzes", methods=["POST"])
@@ -69,7 +85,22 @@ def create_quiz(summary_id: int):
 
     owner = quota_service.owner_key(device_id=g.device_id)
     day = quota_service.today_vn()
-    quota_service.reserve(owner, quota_service.USAGE_QUIZ, day)
+
+    # Đồng hồ AI toàn cục đặt trước lượt cá nhân: quiz không có bản lùi như tóm tắt,
+    # nên hết 18 lời gọi là 503 và chưa ai bị trừ lượt.
+    try:
+        quota_service.reserve_ai_call(day)
+    except AppError as exc:
+        if exc.error_code != ErrorCode.QUOTA_EXCEEDED:
+            raise
+        raise AppError(ErrorCode.AI_UNAVAILABLE, message=QUIZ_AI_PAUSED_MESSAGE)
+
+    try:
+        quota_service.reserve(owner, quota_service.USAGE_QUIZ, day)
+    except Exception:
+        # Người dùng hết lượt trước => chưa gọi Gemini nào => hoàn đồng hồ chung.
+        _refund_ai_quietly(day)
+        raise
 
     try:
         quiz = GeminiService.generate_quiz(
@@ -77,6 +108,7 @@ def create_quiz(summary_id: int):
         )
         saved = quiz_service.save_quiz(summary_id, quiz, device_id=g.device_id)
     except Exception:
+        # Giữ lượt toàn cục: lời gọi đó đã thật sự tiêu ngân sách của key.
         _refund_quietly(owner, day)
         raise
 

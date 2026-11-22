@@ -1,14 +1,84 @@
 import io
 import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
+
 from backend.app import create_app
 from backend.config import Config
+from backend.services import quota_service
+from backend.utils.errors import AppError, ErrorCode
+
+DEVICE_ID = "3f2504e0-4f89-41d3-9a0c-0305e82c3301"
+OTHER_DEVICE = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+ENDPOINT = "/api/v1/ocr"
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 1000
+
+
+class TestConfig(Config):
+    TESTING = True
+    # Limiter 30 request/phút dùng RAM chung với cả tiến trình test; các test dưới
+    # đây đo đúng bộ đếm `usage_quota`, không phải bộ đếm chống spam.
+    RATELIMIT_ENABLED = False
+
+
+class FakeQuota:
+    """`usage_quota` trong bộ nhớ: test OCR không được chạm Neon thật."""
+
+    def __init__(self):
+        self.used = {}
+        self.calls = []
+        self.ai_used = 0
+        self.ai_limit = Config.DAILY_AI_CALL_LIMIT
+        self.ocr_limit = {
+            "guest": Config.GUEST_OCR_LIMIT,
+            "account": Config.ACCOUNT_OCR_LIMIT,
+        }
+
+    def _limit(self, owner):
+        return self.ocr_limit["account" if owner.startswith("u:") else "guest"]
+
+    def reserve(self, owner, usage_type, day=None):
+        self.calls.append(("reserve", owner, usage_type))
+        if usage_type != quota_service.USAGE_OCR:
+            raise AssertionError(f"OCR phải trừ lượt OCR, không phải {usage_type}")
+        if self.used.get(owner, 0) >= self._limit(owner):
+            raise AppError(ErrorCode.QUOTA_EXCEEDED)
+        self.used[owner] = self.used.get(owner, 0) + 1
+        return self.used[owner]
+
+    def refund(self, owner, usage_type, day=None):
+        self.calls.append(("refund", owner, usage_type))
+        if usage_type == quota_service.USAGE_OCR:
+            self.used[owner] = max(self.used.get(owner, 0) - 1, 0)
+
+    def reserve_ai_call(self, day=None):
+        self.calls.append(("reserve-ai", quota_service.AI_OWNER, quota_service.USAGE_AI))
+        if self.ai_used >= self.ai_limit:
+            raise AppError(ErrorCode.QUOTA_EXCEEDED)
+        self.ai_used += 1
+        return self.ai_used
+
+    def refund_ai_call(self, day=None):
+        self.calls.append(("refund-ai", quota_service.AI_OWNER, quota_service.USAGE_AI))
+        self.ai_used = max(self.ai_used - 1, 0)
+
+    def ocr_used(self, owner=f"d:{DEVICE_ID}"):
+        return self.used.get(owner, 0)
+
+
+@pytest.fixture(autouse=True)
+def quota(monkeypatch):
+    fake = FakeQuota()
+    monkeypatch.setattr(quota_service, "reserve", fake.reserve)
+    monkeypatch.setattr(quota_service, "refund", fake.refund)
+    monkeypatch.setattr(quota_service, "reserve_ai_call", fake.reserve_ai_call)
+    monkeypatch.setattr(quota_service, "refund_ai_call", fake.refund_ai_call)
+    return fake
 
 
 @pytest.fixture
 def app():
     """Tạo Flask app test."""
-    app = create_app(Config)
+    app = create_app(TestConfig)
     app.config["TESTING"] = True
     return app
 
@@ -19,34 +89,42 @@ def client(app):
     return app.test_client()
 
 
+def headers(device_id=DEVICE_ID):
+    return {"X-Device-ID": device_id, "X-App-Version": "1.0.0"}
+
+
+def post_ocr(client, image=JPEG, filename="test.jpg", device_id=DEVICE_ID, custom_headers=None):
+    return client.post(
+        ENDPOINT,
+        data={"image": (io.BytesIO(image), filename)},
+        content_type="multipart/form-data",
+        headers=headers(device_id) if custom_headers is None else custom_headers,
+    )
+
+
+def ocr_ok(text="Xin chào thế giới"):
+    """Patch OcrService để không đốt key Gemini thật."""
+    return patch(
+        "backend.routes.ocr_routes.OcrService.extract_text",
+        return_value={"text": text, "char_count": len(text)},
+    )
+
+
 class TestOcrEndpoint:
     """Kiểm thử POST /api/v1/ocr."""
 
-    def test_ocr_success_jpeg(self, client):
-        """OCR thành công với ảnh JPEG."""
-        # Mock OCR service
-        with patch("backend.routes.ocr_routes.OcrService.extract_text") as mock_ocr:
-            mock_ocr.return_value = {"text": "Xin chào thế giới", "char_count": 18}
-            
-            # Tạo ảnh giả
-            image_data = b"\xff\xd8\xff\xe0" + b"\x00" * 1000  # JPEG header + data
-            data = {"image": (io.BytesIO(image_data), "test.jpg")}
-            
-            response = client.post(
-                "/api/v1/ocr",
-                data=data,
-                content_type="multipart/form-data",
-                headers={
-                    "X-Device-ID": "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
-                    "X-App-Version": "1.0.0",
-                },
-            )
-            
-            assert response.status_code == 200
-            result = response.get_json()
-            assert result["success"] is True
-            assert result["data"]["text"] == "Xin chào thế giới"
-            assert result["data"]["char_count"] == 18
+    def test_ocr_success_jpeg(self, client, quota):
+        """OCR thành công với ảnh JPEG, trừ đúng một lượt OCR của thiết bị."""
+        with ocr_ok("Xin chào thế giới"):
+            response = post_ocr(client)
+
+        assert response.status_code == 200
+        result = response.get_json()
+        assert result["success"] is True
+        assert result["data"]["text"] == "Xin chào thế giới"
+        assert result["data"]["char_count"] == len("Xin chào thế giới")
+        assert quota.ocr_used() == 1
+        assert quota.ai_used == 1
 
     def test_ocr_success_png(self, client):
         """OCR thành công với ảnh PNG."""
@@ -141,29 +219,78 @@ class TestOcrEndpoint:
         result = response.get_json()
         assert result["error_code"] == "FILE_TOO_LARGE"
 
-    def test_ocr_no_text_detected(self, client):
-        """Không nhận diện được chữ → 400 OCR_NO_TEXT."""
-        from backend.utils.errors import AppError, ErrorCode
-        
-        with patch("backend.routes.ocr_routes.OcrService.extract_text") as mock_ocr:
-            mock_ocr.side_effect = AppError(ErrorCode.OCR_NO_TEXT)
-            
-            image_data = b"\xff\xd8\xff\xe0" + b"\x00" * 1000
-            data = {"image": (io.BytesIO(image_data), "blank.jpg")}
-            
-            response = client.post(
-                "/api/v1/ocr",
-                data=data,
-                content_type="multipart/form-data",
-                headers={
-                    "X-Device-ID": "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
-                    "X-App-Version": "1.0.0",
-                },
-            )
-            
-            assert response.status_code == 400
-            result = response.get_json()
-            assert result["error_code"] == "OCR_NO_TEXT"
+    def test_ocr_no_text_detected(self, client, quota):
+        """Không nhận diện được chữ -> 400 OCR_NO_TEXT và lượt được hoàn lại.
+
+        Ảnh trắng là lỗi của ảnh, không phải lỗi của người dùng: họ không nhận
+        được văn bản nào thì không bị tính là đã dùng (SPEC 5.3).
+        """
+        with patch(
+            "backend.routes.ocr_routes.OcrService.extract_text",
+            side_effect=AppError(ErrorCode.OCR_NO_TEXT),
+        ):
+            response = post_ocr(client, filename="blank.jpg")
+
+        assert response.status_code == 400
+        assert response.get_json()["error_code"] == "OCR_NO_TEXT"
+        assert quota.ocr_used() == 0
+        # Đồng hồ toàn cục giữ lại: lời gọi đã thật sự chạm tới key.
+        assert quota.ai_used == 1
+
+    def test_invalid_request_books_nothing(self, client, quota):
+        """Validate chạy trước đặt chỗ: yêu cầu sai không đốt lượt nào, kể cả đồng hồ chung."""
+        post_ocr(client, image=b"", filename="empty.jpg")
+
+        assert quota.calls == []
+        assert quota.used == {}
+        assert quota.ai_used == 0
+
+    def test_guest_ocr_limit_is_one_per_day(self, client, quota):
+        """Khách 1 lượt quét ảnh/ngày (SPEC 5.3, 5.5); thiết bị khác không liên lụy.
+
+        Bộ đếm là `usage_quota`, không còn Flask-Limiter `20 per day`: hết lượt là
+        429 `QUOTA_EXCEEDED` ("bạn hết lượt"), khác hẳn 503 "máy chủ tạm ngừng".
+        """
+        with ocr_ok():
+            first = post_ocr(client)
+            second = post_ocr(client)
+            other = post_ocr(client, device_id=OTHER_DEVICE)
+
+        assert first.status_code == 200
+        assert second.status_code == 429
+        assert second.get_json()["error_code"] == "QUOTA_EXCEEDED"
+        assert other.status_code == 200
+        assert quota.ocr_used(f"d:{OTHER_DEVICE}") == 1
+
+    def test_exhausted_key_pauses_ocr_without_spending_a_slot(self, client, quota):
+        """18 lời gọi của key là trần phía server: 503 + message riêng, chưa trừ lượt ai.
+
+        "hết lượt của bạn" và "máy chủ hết ngân sách AI" phải là hai câu khác nhau
+        để app không gộp thành một thông báo đánh nhầm người dùng.
+        """
+        quota.ai_used = Config.DAILY_AI_CALL_LIMIT
+
+        with ocr_ok():
+            response = post_ocr(client)
+
+        assert response.status_code == 503
+        payload = response.get_json()
+        assert payload["error_code"] == ErrorCode.AI_UNAVAILABLE
+        assert "Công cụ quét ảnh tạm ngừng hôm nay" in payload["message"]
+        assert quota.ocr_used() == 0
+        assert quota.calls == [("reserve-ai", quota_service.AI_OWNER, quota_service.USAGE_AI)]
+
+    def test_slot_exhaustion_gives_the_global_clock_back(self, client, quota):
+        """Bị chặn ở lượt cá nhân nghĩa là chưa gọi Gemini => đồng hồ chung được hoàn.
+
+        Không hoàn thì một thiết bị bấm lại liên tục sẽ khóa OCR của cả ngày.
+        """
+        with ocr_ok():
+            post_ocr(client)
+            post_ocr(client)
+
+        assert ("refund-ai", quota_service.AI_OWNER, quota_service.USAGE_AI) in quota.calls
+        assert quota.ai_used == 1
 
     def test_ocr_missing_device_id(self, client):
         """Thiếu X-Device-ID → 400 INVALID_DEVICE_ID."""
@@ -219,37 +346,22 @@ class TestOcrEndpoint:
         result = response.get_json()
         assert result["error_code"] == "UPDATE_REQUIRED"
 
-    def test_ocr_rate_limit(self, client):
-        """Vượt 20 lượt OCR/ngày/thiết bị → 429 QUOTA_EXCEEDED (không gọi Gemini thật)."""
-        from backend.extensions import limiter
+    def test_day_limiter_removed_from_ocr(self, client, quota):
+        """Flask-Limiter `20 per day` đã bị bỏ trên /ocr: bộ đếm ngày chỉ còn một.
 
-        limiter.reset()
-        image_data = b"\xff\xd8\xff\xe0" + b"\x00" * 1000
-        headers = {
-            "X-Device-ID": "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
-            "X-App-Version": "1.0.0",
-        }
+        Nếu cả hai cùng chặn thì người dùng nhận 429 vì lý do sai, và cold start
+        của Render sẽ đặt lại riêng bộ đếm RAM.
+        """
+        import inspect
 
-        with patch(
-            "backend.routes.ocr_routes.OcrService.extract_text",
-            return_value={"text": "ok", "char_count": 2},
-        ):
-            codes = []
-            overflow = None
-            for _ in range(21):
-                response = client.post(
-                    "/api/v1/ocr",
-                    data={"image": (io.BytesIO(image_data), "test.jpg")},
-                    content_type="multipart/form-data",
-                    headers=headers,
-                )
-                codes.append(response.status_code)
-                if response.status_code == 429:
-                    overflow = response
+        from backend.routes.ocr_routes import extract_ocr
 
-        try:
-            assert codes[:20] == [200] * 20
-            assert overflow is not None, "Lượt thứ 21 phải bị chặn rate limit"
-            assert overflow.get_json()["error_code"] == "QUOTA_EXCEEDED"
-        finally:
-            limiter.reset()
+        source = inspect.getsource(extract_ocr)
+        assert "limiter.limit" not in source
+
+        quota.ocr_limit["guest"] = 100
+        quota.ai_limit = 100
+        with ocr_ok():
+            statuses = [post_ocr(client).status_code for _ in range(25)]
+
+        assert statuses == [200] * 25

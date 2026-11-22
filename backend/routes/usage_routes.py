@@ -15,6 +15,10 @@ usage_bp = Blueprint("usage", __name__)
 @usage_bp.route("/api/v1/usage", methods=["GET"])
 @require_device_and_version
 def get_usage():
-    """Lượt còn lại hôm nay của thiết bị (hoặc tài khoản khi đã có JWT ở GĐ4)."""
+    """Lượt còn lại hôm nay của chủ thể: tóm tắt, quiz, quét ảnh (SPEC 5.5).
+
+    Trần hiển thị ở đây là trần *của người gọi* — khách 2/1/1, tài khoản 4/2/2 —
+    nên app không cần biết mình thuộc vai trò nào, cứ in `remaining` là đúng.
+    """
     owner = quota_service.owner_key(device_id=getattr(g, "device_id", None))
     return success_response(data=quota_service.get_usage(owner))

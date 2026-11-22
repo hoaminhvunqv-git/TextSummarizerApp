@@ -28,7 +28,7 @@ logger = logging.getLogger("text_summarizer.summary")
 
 
 def _usage_block(owner: str, day=None) -> dict:
-    """Hai trường `usage` trong response, đọc thật từ `usage_quota` (SPEC 5.5).
+    """Ba trường `usage` trong response, đọc thật từ `usage_quota` (SPEC 5.5).
 
     Bản ghi đã commit trước khi hàm này chạy, nên hỏng ở đây chỉ được phép làm
     thiếu nhãn lượt — nếu để nó nổ thì route biến một lần tóm tắt thành công
@@ -38,19 +38,42 @@ def _usage_block(owner: str, day=None) -> dict:
         usage = quota_service.get_usage(owner, day)
     except Exception as exc:
         logger.error(f"Không đọc được usage sau khi lưu: {type(exc).__name__}")
-        return {"summary_remaining": None, "quiz_remaining": None}
+        return {"summary_remaining": None, "quiz_remaining": None, "ocr_remaining": None}
     return {
         "summary_remaining": usage["summary"]["remaining"],
         "quiz_remaining": usage["quiz"]["remaining"],
+        "ocr_remaining": usage["ocr"]["remaining"],
     }
 
 
-def _refund_quietly(owner: str, day) -> None:
+def _refund_quietly(owner: str, usage_type: str, day) -> None:
     """DB có thể đang chết chính vì lý do khiến request fail — lỗi hoàn không được che lỗi gốc."""
     try:
-        quota_service.refund(owner, quota_service.USAGE_SUMMARY, day)
+        quota_service.refund(owner, usage_type, day)
     except Exception as exc:
         logger.error(f"Hoàn quota thất bại: {type(exc).__name__}")
+
+
+def _refund_ai_quietly(day) -> None:
+    try:
+        quota_service.refund_ai_call(day)
+    except Exception as exc:
+        logger.error(f"Hoàn lượt AI toàn cục thất bại: {type(exc).__name__}")
+
+
+def _ai_budget_left(day) -> bool:
+    """Đồng hồ Gemini toàn cục còn chỗ không; chỉ `QUOTA_EXCEEDED` mới là "hết key".
+
+    Lỗi DB thật thì để nó nổ: im lặng coi như hết key sẽ biến sự cố hạ tầng thành
+    hàng loạt bản TF-IDF chất lượng thấp mà không ai biết.
+    """
+    try:
+        quota_service.reserve_ai_call(day)
+    except AppError as exc:
+        if exc.error_code != ErrorCode.QUOTA_EXCEEDED:
+            raise
+        return False
+    return True
 
 
 @summary_bp.route("/api/v1/summaries", methods=["POST"])
@@ -58,8 +81,11 @@ def _refund_quietly(owner: str, day) -> None:
 def create_summary():
     """Đặt chỗ quota -> gọi AI -> lưu bản ghi mã hóa (SPEC 5.5, 5.8).
 
-    Validate chạy trước khi đặt chỗ nên yêu cầu sai không ăn lượt; lỗi khi gọi
-    AI hoặc khi ghi DB được hoàn lại đúng một lượt.
+    Thứ tự: validate -> đồng hồ AI toàn cục -> lượt của người dùng -> gọi AI -> lưu.
+    Validate chạy trước nên yêu cầu sai không ăn lượt. Hai đường lùi của GĐ này:
+    key cạn (18 lời gọi) thì vẫn 201 bằng TF-IDF mà không trừ lượt ai; Gemini lỗi
+    giữa chừng thì lượt người dùng được hoàn, còn đồng hồ toàn cục thì giữ (lời
+    gọi đó đã thật sự tiêu pin của key).
     """
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
@@ -69,16 +95,30 @@ def create_summary():
 
     owner = quota_service.owner_key(device_id=g.device_id)
     day = quota_service.today_vn()
-    quota_service.reserve(owner, quota_service.USAGE_SUMMARY, day)
+    use_ai = _ai_budget_left(day)
+    if not use_ai:
+        logger.info("Trần 18 lời gọi AI/ngày đã chạm -> bản TF-IDF, không trừ lượt người dùng.")
+    else:
+        try:
+            quota_service.reserve(owner, quota_service.USAGE_SUMMARY, day)
+        except Exception:
+            # Người dùng hết lượt trước => chưa gọi Gemini nào => hoàn đồng hồ chung.
+            _refund_ai_quietly(day)
+            raise
 
     try:
-        result = GeminiService.summarize(text, length)
+        result = GeminiService.summarize(text, length, use_ai=use_ai)
         summary_id, created_at = history_service.save_summary(
             result, text, device_id=g.device_id
         )
     except Exception:
-        _refund_quietly(owner, day)
+        if use_ai:
+            _refund_quietly(owner, quota_service.USAGE_SUMMARY, day)
         raise
+
+    if use_ai and result["source"] != "gemini":
+        # Bản rẻ không tiêu lời gọi nào của người này: hoàn lại đúng một lượt (SPEC 5.5).
+        _refund_quietly(owner, quota_service.USAGE_SUMMARY, day)
 
     data = {
         "id": summary_id,

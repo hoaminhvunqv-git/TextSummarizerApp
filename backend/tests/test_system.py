@@ -2,9 +2,11 @@ import pytest
 
 try:
     from backend.app import create_app
+    from backend.config import Config
     from backend.utils.errors import AppError, ErrorCode
 except ImportError:
     from app import create_app
+    from config import Config
     from utils.errors import AppError, ErrorCode
 
 
@@ -37,8 +39,20 @@ def test_config_endpoint(client):
     assert limits["min_chars"] == 400
     assert limits["max_chars"] == 30000
     assert limits["max_file_mb"] == 10
-    assert limits["daily_summary"] == 20
-    assert limits["daily_quiz"] == 20
+    assert limits["guest"] == {
+        "summary": Config.GUEST_SUMMARY_LIMIT,
+        "quiz": Config.GUEST_QUIZ_LIMIT,
+        "ocr": Config.GUEST_OCR_LIMIT,
+    }
+    assert limits["account"] == {
+        "summary": Config.ACCOUNT_SUMMARY_LIMIT,
+        "quiz": Config.ACCOUNT_QUIZ_LIMIT,
+        "ocr": Config.ACCOUNT_OCR_LIMIT,
+    }
+    assert limits["ai_calls_per_day"] == Config.DAILY_AI_CALL_LIMIT
+    # Không còn hai khoá phẳng `daily_summary`/`daily_quiz`: một con số duy nhất
+    # không còn đúng cho cả khách lẫn tài khoản.
+    assert "daily_summary" not in limits and "daily_quiz" not in limits
 
     assert data["data"]["length_unlock_chars"] == {
         "short": 400,
