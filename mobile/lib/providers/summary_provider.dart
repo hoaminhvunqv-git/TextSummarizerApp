@@ -6,6 +6,7 @@ import 'package:http_parser/http_parser.dart';
 import 'package:image_picker/image_picker.dart';
 import '../core/constants.dart';
 import '../core/api_client.dart';
+import '../core/wake_hint.dart';
 
 class SummaryProvider extends ChangeNotifier {
   static const String _offlineMessage =
@@ -24,9 +25,14 @@ class SummaryProvider extends ChangeNotifier {
   String? _errorMessage;
   Map<String, dynamic>? _summaryResult;
   Map<String, dynamic>? _usage; // {summary_remaining, quiz_remaining, ocr_remaining}
+  late final WakeHint _wake = WakeHint(_apiClient, notifyListeners);
 
   String get selectedLength => _selectedLength;
   bool get isLoading => _isLoading;
+
+  /// `true` khi request đang treo quá mốc — màn Home đổi chữ loading thành
+  /// "Đang đánh thức máy chủ..." (SPEC 2.3).
+  bool get wakeHint => _wake.active;
 
   /// Đang gọi `GET /usage` — màn hình dùng cờ này để phân biệt "đang đọc" với
   /// "đọc không được" thay vì đoán qua giá trị null.
@@ -198,6 +204,7 @@ class SummaryProvider extends ChangeNotifier {
       _isLoading = true;
       _errorMessage = null;
       notifyListeners();
+      _wake.start();
 
       // Đọc file ảnh thành bytes
       final imageBytes = await image.readAsBytes();
@@ -238,6 +245,7 @@ class SummaryProvider extends ChangeNotifier {
     } catch (e) {
       _errorMessage = 'Đã có lỗi xảy ra khi nhận diện văn bản từ ảnh.';
     } finally {
+      _wake.stop();
       _isLoading = false;
       notifyListeners();
     }
@@ -316,6 +324,7 @@ class SummaryProvider extends ChangeNotifier {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
+    _wake.start();
 
     try {
       final response = await _apiClient.dio.post(
@@ -351,6 +360,7 @@ class SummaryProvider extends ChangeNotifier {
     } catch (e) {
       _errorMessage = 'Đã có lỗi xảy ra khi tóm tắt.';
     } finally {
+      _wake.stop();
       _isLoading = false;
       notifyListeners();
     }
@@ -358,6 +368,7 @@ class SummaryProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _wake.cancel();
     textController.dispose();
     super.dispose();
   }

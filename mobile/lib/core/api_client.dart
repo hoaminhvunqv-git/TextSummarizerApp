@@ -10,6 +10,22 @@ class ApiClient {
   late final Dio dio;
   final StorageService _storageService = StorageService();
 
+  /// Lần nhận được phản hồi HTTP gần nhất (kể cả 4xx/5xx — server trả lỗi vẫn là
+  /// server đang thức). `null` = từ khi mở app chưa có phản hồi nào.
+  DateTime? _lastResponseAt;
+
+  /// Cold start chỉ đáng ngờ khi máy chủ đã nguội từ vài phút: Render free ngủ sau
+  /// ~15 phút không ai gọi, Neon auto-suspend sau ~5 phút. Không có mốc này thì mọi
+  /// lần tạo quiz (17–29s khi ấm) cũng bị báo "đang đánh thức máy chủ" — nói sai
+  /// nhiều lần thì người dùng sẽ không tin dòng đó nữa.
+  bool get likelyColdStart =>
+      _lastResponseAt == null ||
+      DateTime.now().difference(_lastResponseAt!) >= const Duration(minutes: 5);
+
+  /// Mốc bật dòng "Đang đánh thức máy chủ...": ngắn khi vừa ngủ dậy, dài khi ấm.
+  Duration get wakeHintAfter =>
+      likelyColdStart ? const Duration(seconds: 8) : const Duration(seconds: 25);
+
   ApiClient._internal() {
     dio = Dio(
       BaseOptions(
@@ -31,15 +47,15 @@ class ApiClient {
           options.headers['X-Device-ID'] = deviceId;
           options.headers['X-App-Version'] = AppConstants.appVersion;
 
-          // Gắn Authorization Bearer token nếu đã có
-          final token = await _storageService.getToken();
-          if (token != null && token.isNotEmpty) {
-            options.headers['Authorization'] = 'Bearer $token';
-          }
-
           return handler.next(options);
         },
+        onResponse: (response, handler) {
+          _lastResponseAt = DateTime.now();
+          return handler.next(response);
+        },
         onError: (DioException error, handler) {
+          // Có response nghĩa là server còn sống, chỉ là request bị từ chối.
+          if (error.response != null) _lastResponseAt = DateTime.now();
           // Chuẩn hóa thông điệp lỗi mạng/timeout
           return handler.next(error);
         },

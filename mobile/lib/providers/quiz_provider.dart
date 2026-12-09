@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import '../core/api_client.dart';
+import '../core/wake_hint.dart';
 import '../models/quiz_models.dart';
 
 /// Server trả 200 nhưng body không phải JSON của API này (BASE_URL trỏ sai, cổng captive...).
@@ -29,10 +30,14 @@ class QuizProvider extends ChangeNotifier {
 
   bool _isCreating = false;
   String? _errorMessage;
+  late final WakeHint _wake = WakeHint(_apiClient, notifyListeners);
 
   /// Đang chờ máy chủ sinh quiz: màn hình khoá nút để không đốt thêm lượt.
   bool get isCreating => _isCreating;
   String? get errorMessage => _errorMessage;
+
+  /// Request quiz ấm vẫn mất 17–29s nên mốc "đánh thức máy chủ" là 25s, không phải 8s.
+  bool get wakeHint => _wake.active;
 
   void clearError() {
     if (_errorMessage == null) return;
@@ -45,6 +50,7 @@ class QuizProvider extends ChangeNotifier {
     _isCreating = true;
     _errorMessage = null;
     notifyListeners();
+    _wake.start();
 
     try {
       final data = _unwrap(await _apiClient.dio.post(
@@ -63,9 +69,16 @@ class QuizProvider extends ChangeNotifier {
       _errorMessage = _formatMessage;
       return null;
     } finally {
+      _wake.stop();
       _isCreating = false;
       notifyListeners();
     }
+  }
+
+  @override
+  void dispose() {
+    _wake.cancel();
+    super.dispose();
   }
 
   /// `GET /summaries/{id}/quizzes` — danh sách quiz đã có, không trừ lượt.

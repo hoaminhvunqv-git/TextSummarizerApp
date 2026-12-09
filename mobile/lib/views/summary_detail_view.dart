@@ -262,6 +262,7 @@ class _SummaryDetailViewState extends State<SummaryDetailView> {
             quizzes: _quizzes,
             isLoading: _isLoadingQuizzes,
             isBusy: _isQuizBusy,
+            wakeHint: _isQuizBusy && context.watch<QuizProvider>().wakeHint,
             canCreate: detail.originalLength >= AppConstants.minChars,
             dateFormat: _dateFormat,
             onCreate: _createQuiz,
@@ -408,6 +409,7 @@ class _QuizCard extends StatelessWidget {
     required this.quizzes,
     required this.isLoading,
     required this.isBusy,
+    this.wakeHint = false,
     required this.canCreate,
     required this.dateFormat,
     required this.onCreate,
@@ -417,6 +419,10 @@ class _QuizCard extends StatelessWidget {
   final List<QuizListItem> quizzes;
   final bool isLoading;
   final bool isBusy;
+
+  /// Máy chủ vừa nguội và request đã treo quá mốc — đổi nhãn nút thành
+  /// "Đang đánh thức máy chủ..." (SPEC 2.3).
+  final bool wakeHint;
 
   /// False khi văn bản gốc dưới ngưỡng 400 ký tự: server sẽ trả `QUIZ_TEXT_TOO_SHORT`,
   /// nên tốt hơn là không mời người dùng bấm.
@@ -505,7 +511,11 @@ class _QuizCard extends StatelessWidget {
                         child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white),
                       )
                     : const Icon(Icons.auto_awesome_rounded, size: 18),
-                label: Text(isBusy ? 'Đang tạo quiz, khoảng 30 giây...' : 'Tạo quiz mới'),
+                label: Text(isBusy
+                    ? (wakeHint
+                        ? 'Đang đánh thức máy chủ, vui lòng chờ...'
+                        : 'Đang tạo quiz, khoảng 30 giây...')
+                    : 'Tạo quiz mới'),
               ),
           ],
         ),

@@ -525,17 +525,20 @@ class _HomeViewState extends State<HomeView> {
               }
             : null,
         child: provider.isLoading
-            ? const Row(
+            ? Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  SpinKitThreeBounce(
+                  const SpinKitThreeBounce(
                     color: Colors.white,
                     size: 20.0,
                   ),
-                  SizedBox(width: 12),
+                  const SizedBox(width: 12),
                   Text(
-                    'Đang phân tích văn bản...',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                    provider.wakeHint
+                        ? 'Đang đánh thức máy chủ, vui lòng chờ...'
+                        : 'Đang phân tích văn bản...',
+                    style: const TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.bold),
                   ),
                 ],
               )
