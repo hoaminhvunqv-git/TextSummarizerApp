@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Mau nen cua icon thich ung, lay tu goc tren cua mobile/icons/app_icon.png. -->
+    <color name="ic_launcher_background">#032F52</color>
+</resources>

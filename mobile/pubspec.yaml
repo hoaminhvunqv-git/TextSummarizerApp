@@ -30,8 +30,9 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
-  assets:
-    - assets/images/
+  # Thư mục icons/ (ảnh gốc của launcher icon) CÓ Ý không khai báo trong assets:
+  # nó chỉ được dùng lúc sinh mipmap; đóng gói vào APK nặng thêm 4,6 MB mà không
+  # màn hình nào trong app đọc tới.
 
   fonts:
     - family: Roboto
