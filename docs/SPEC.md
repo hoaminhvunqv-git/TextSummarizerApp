@@ -13,8 +13,8 @@
   1. Tóm tắt văn bản Anh–Việt qua 3 cách nhập: dán chữ, quét ảnh OCR, tải file (TXT/DOCX/PDF).
   2. Lưu lịch sử tóm tắt, mã hóa dữ liệu trong DB.
   3. Tạo quiz trắc nghiệm ABCD để ôn tập.
-  4. Tài khoản người dùng + xác thực OTP email (giai đoạn cuối).
-- **Quy mô dự kiến:** ~2 người dùng, chạy 24/7 trên free tier.
+  4. ~~Tài khoản người dùng + xác thực OTP email (giai đoạn cuối).~~ **HOÃN VÔ THỜI HẠN (2026-12-09)** — chủ dự án quyết định bàn giao ở chế độ khách theo `X-Device-ID`. Toàn bộ thiết kế auth trong mục 5.9, `API.md` và lược đồ DB vẫn giữ nguyên làm tài liệu tham khảo vì bảng đã dựng sẵn, nhưng **không còn là phạm vi bàn giao**.
+- **Quy mô dự kiến:** ~2 người dùng, chạy 24/7 trên free tier. *(Thực tế buổi demo lớp: cổ chai là trần lời gọi AI của key, xem 5.5 — không phải số tài khoản.)*
 
 ### 1.1. Định nghĩa "tóm tắt Anh–Việt" (đã chốt)
 - Hệ thống **tự nhận diện ngôn ngữ của văn bản đầu vào** (`vi` hoặc `en`) và **tóm tắt bằng chính ngôn ngữ đó**. Văn bản trộn ngôn ngữ: lấy ngôn ngữ chiếm ưu thế.
@@ -38,8 +38,8 @@ Một chuỗi văn bản gồm: 1 đoạn tóm tắt duy nhất (không có bull
 
 ### 1.3. Giới hạn đã biết (chấp nhận, KHÔNG tự "sửa")
 - `Device_ID` mất khi gỡ app/xóa dữ liệu → quota reset, lịch sử khách cũ không truy cập được.
-- Người dùng kỹ thuật có thể đổi `X-Device-ID` để lách quota. Lớp phụ: giới hạn theo IP.
-- Văn bản được gửi **không mã hóa** tới Gemini (mã hóa AES chỉ áp dụng cho dữ liệu lưu trong DB). Gói miễn phí của Gemini API có thể dùng dữ liệu để cải thiện sản phẩm của Google (kiểm tra điều khoản hiện hành) → hiển thị 1 dòng lưu ý trong app.
+- Người dùng kỹ thuật có thể đổi `X-Device-ID` để lách quota. Lớp phụ: giới hạn theo IP. **Từ 2026-12-09 đây là trạng thái vĩnh viễn của bản bàn giao**, không còn là lỗ hổng "chờ GĐ4 vá": bỏ GĐ4 nghĩa là không còn lớp danh tính nào khác ngoài device.
+- Văn bản được gửi **không mã hóa** tới Gemini (mã hóa AES chỉ áp dụng cho dữ liệu lưu trong DB). Gói miễn phí của Gemini API có thể dùng dữ liệu để cải thiện sản phẩm của Google (kiểm tra điều khoản hiện hành). **Trên app không có dòng lưu ý nào về việc này** — từng thêm ở GĐ1B rồi bỏ theo yêu cầu (docs/PROGRESS.md), nên đây là hành vi đã chốt, không phải thiếu sót cần vá.
 - Dữ liệu mã hóa **không tìm kiếm được bằng SQL**; tìm kiếm lịch sử (nếu làm) chỉ thực hiện phía app sau khi tải về.
 - Quiz **không có fallback** (TF-IDF không sinh được câu hỏi) → báo `AI_UNAVAILABLE`.
 - Hạn mức free của Gemini tính theo **cả API key**, không theo từng người dùng.
@@ -53,7 +53,7 @@ Một chuỗi văn bản gồm: 1 đoạn tóm tắt duy nhất (không có bull
 | Mục đích | Package |
 |---|---|
 | HTTP | `dio` (HTTPS bắt buộc, interceptor) |
-| Lưu bảo mật | `flutter_secure_storage` (JWT, Device_ID) |
+| Lưu bảo mật | `flutter_secure_storage` (**chỉ Device_ID** — JWT thuộc GĐ4 đã hoãn, app không còn hàm lưu token nào) |
 | Sinh Device_ID | `uuid` |
 | OCR | Gemini Vision API (gọi qua backend) |
 | Chọn/chụp ảnh | `image_picker` |
@@ -74,10 +74,10 @@ Một chuỗi văn bản gồm: 1 đoạn tóm tắt duy nhất (không có bull
 | Chạy production | `gunicorn` (`--workers 1 --threads 4`, để Limiter lưu RAM vẫn đúng) |
 | DB | **`psycopg2-binary`** + SQL thuần, `ThreadedConnectionPool`. Migration = file SQL đánh số + `database/migrate.py` |
 | AI | `google-genai` (Gemini), `scikit-learn` (TF-IDF fallback) |
-| Mã hóa | `cryptography` (**AES-256-GCM**), `bcrypt`, `PyJWT` |
+| Mã hóa | `cryptography` (**AES-256-GCM**) — **đã cài và đang dùng**. ~~`bcrypt`, `PyJWT`~~: **không có trong `requirements.txt` và sẽ không thêm**, vì hai thư viện đó chỉ phục vụ GĐ4 (đã hoãn) |
 | File | `python-docx`, **`pypdf`** (chọn 1 thư viện PDF) |
 | Config | `python-dotenv` |
-| Gửi email | **Brevo REST API** qua HTTPS (dùng `requests`). Không dùng SMTP vì free tier Render chặn các cổng SMTP — kiểm tra lại chính sách hiện hành |
+| Gửi email | *(GĐ4 — hoãn, chưa cần)* **Brevo REST API** qua HTTPS. Không dùng SMTP vì free tier Render chặn các cổng SMTP. `requests` **không** nằm trong `requirements.txt` |
 | Test | `pytest` |
 
 ### 2.3. Hạ tầng
@@ -85,7 +85,7 @@ Một chuỗi văn bản gồm: 1 đoạn tóm tắt duy nhất (không có bull
 - **API:** Render (HTTPS mặc định). Có `render.yaml` (blueprint, `rootDir: backend`, `healthCheckPath: /health`) + `GET /health`.
 - **Bắt buộc khi sau proxy:** `ProxyFix(x_for=1, x_proto=1, x_host=1)` để `request.remote_addr` là IP thật, và mọi giới hạn chốt theo `X-Device-ID` (xem 5.5).
 - Local test: HTTPS qua Ngrok nếu cần.
-- **Render free ngủ khi rảnh → cold start 30–60s.** Dio `connectTimeout`/`receiveTimeout` ≥ 60s; nếu request > 8s chưa phản hồi, hiện "Đang đánh thức máy chủ...".
+- **Render free ngủ khi rảnh → cold start 30–60s.** Dio `connectTimeout`/`receiveTimeout` ≥ 60s. Khi một request treo lâu bất thường, app hiện "Đang đánh thức máy chủ, vui lòng chờ...": mốc **8s** nếu server vừa nguội (chưa nhận phản hồi nào, hoặc phản hồi gần nhất cách ≥ 5 phút — Neon auto-suspend ~5 phút, Render free ~15 phút), mốc **25s** nếu server đang ấm. Lý do không dùng một mốc 8s cho mọi request: quiz ấm đo thật mất 17–29s và tóm tắt ấm ~10s, báo "đang đánh thức" trong hầu hết lần dùng bình thường là nói sai và làm dòng chữ mất giá trị.
 
 ---
 
@@ -95,21 +95,22 @@ Một chuỗi văn bản gồm: 1 đoạn tóm tắt duy nhất (không có bull
 TextSummarizerAI/
 ├── .gitignore                  # có .env, *.jks, key.properties, .venv, build/
 ├── CLAUDE.md
+├── render.yaml                 # blueprint Render nằm ở gốc repo (rootDir: backend), KHÔNG phải trong backend/
 ├── docs/                       # SPEC.md, API.md, PROMPTS.md, PHASES.md
 ├── testdata/                   # bộ dữ liệu test cố định (mục 9)
 ├── backend/
 │   ├── app.py                  # entry point, đăng ký blueprint, error handler
-│   ├── config.py               # đọc env: DATABASE_URL, GEMINI_API_KEY, GEMINI_MODEL, ENCRYPTION_KEY, JWT_SECRET, BREVO_API_KEY...
+│   ├── config.py               # env đang dùng: DATABASE_URL, GEMINI_API_KEY, GEMINI_MODEL, ENCRYPTION_KEY, 7 biến lượt (SPEC 5.5). JWT_SECRET/BREVO_* chỉ còn là placeholder của GĐ4 đã hoãn — server không đọc chúng ở bất kỳ route nào
 │   ├── .env                    # KHÔNG commit
 │   ├── .env.example            # commit, chỉ có tên biến
 │   ├── requirements.txt
-│   ├── render.yaml
-│   ├── routes/                 # system_routes.py, summary_routes.py, file_routes.py, ocr_routes.py,
-│   │                           # usage_routes.py, quiz_routes.py, auth_routes.py
-│   ├── services/               # gemini_service.py, tfidf_service.py, ocr_service.py, file_service.py,
-│   │                           # crypto_service.py, quota_service.py, history_service.py, quiz_service.py,
-│   │                           # email_service.py, auth_service.py
-│   ├── utils/                  # responses.py, errors.py, validators.py, text_utils.py, time_utils.py, auth_utils.py
+│   ├── routes/                 # ĐANG CHẠY: system_routes.py, summary_routes.py, file_routes.py, ocr_routes.py,
+│   │                           # usage_routes.py, quiz_routes.py.  *(auth_routes.py — GĐ4 hoãn, chưa tồn tại)*
+│   ├── services/               # ĐANG CHẠY: gemini_service.py, tfidf_service.py, ocr_service.py, file_service.py,
+│   │                           # crypto_service.py, quota_service.py, history_service.py, quiz_service.py
+│   │                           # *(email_service.py, auth_service.py — GĐ4 hoãn, chưa tồn tại)*
+│   ├── utils/                  # responses.py, errors.py, validators.py, text_utils.py, time_utils.py
+│   │                           # *(auth_utils.py — GĐ4 hoãn, chưa tồn tại)*
 │   ├── database/
 │   │   ├── db.py               # connection pool
 │   │   ├── migrate.py          # chạy các file trong migrations/ chưa áp dụng
@@ -123,10 +124,11 @@ TextSummarizerAI/
     └── lib/
         ├── main.dart
         ├── core/               # api_client.dart, constants.dart, storage_service.dart, theme.dart
-        ├── models/             # history_models.dart, quiz_models.dart (user_model.dart thuộc GĐ4)
-        ├── providers/          # summary_provider.dart, history_provider.dart, quiz_provider.dart (auth_provider.dart thuộc GĐ4)
-        └── views/              # home_view, history_view, summary_detail_view, quiz_view, quiz_result_view (auth_view thuộc GĐ4)
+        ├── models/             # history_models.dart, quiz_models.dart
+        ├── providers/          # summary_provider.dart, history_provider.dart, quiz_provider.dart
+        └── views/              # home_view, history_view, summary_detail_view, quiz_view, quiz_result_view
 ```
+> **Không có file nào thuộc GĐ4 trong cây trên.** `user_model.dart`, `auth_provider.dart`, `auth_view.dart`, `auth_routes.py`, `auth_service.py`, `email_service.py`, `auth_utils.py` chưa từng được tạo; GĐ4 hoãn nên chúng không còn nằm trong phạm vi bàn giao. `storage_service.dart` chỉ còn mỗi việc lưu `device_id`.
 > `widgets/` không tồn tại: mỗi component chỉ dùng trong một màn nên nằm dạng private ngay trong file view (`_SummaryCard`, `_OptionTile`, `_ResultTile`), tránh một thư mục chứa toàn widget một lần dùng.
 > `ocr_service.py` **đang dùng** vì OCR đã chọn phương án B — Gemini Vision (mục 5.3, kiểm chứng trên `ocr_vi.jpg` ngày 2026-11-09); ML Kit on-device đã bỏ vì sai dấu tiếng Việt.
 
@@ -149,7 +151,7 @@ TextSummarizerAI/
   - **Empty state** cho Lịch sử ("Chưa có bản tóm tắt nào").
   - Hiển thị **số lượt còn lại hôm nay cho cả ba tính năng** (từ `GET /api/v1/usage`): một dòng "còn lại hôm nay: N lượt tóm tắt · N lượt quét ảnh · N lượt quiz". Server đã chọn trần theo vai trò nên app chỉ in số `remaining`, không tự chia khách/tài khoản.
   - Màn kết quả có: **Copy**, **Chia sẻ**, **Tạo Quiz**, **Xóa**. Lịch sử có pull-to-refresh và xóa từng mục (vuốt hoặc menu).
-- **Dòng lưu ý quyền riêng tư** ở màn Home (nội dung được gửi tới dịch vụ AI để xử lý).
+- ~~**Dòng lưu ý quyền riêng tư** ở màn Home (nội dung được gửi tới dịch vụ AI để xử lý).~~ **Đã bỏ theo yêu cầu ở GĐ1B** — xem mục 1.3 để hiểu hệ quả còn lại.
 - **Màn quiz (từ bước 3.5, GĐ3):**
   - Nút **Tạo quiz mới** nằm ở card *Trắc nghiệm* trong màn chi tiết tóm tắt, tắt khi văn bản gốc dưới 400 ký tự và hiện "Đang tạo quiz, khoảng 30 giây..." trong lúc chờ; quiz đã có liệt kê ngay bên dưới để mở lại **không tốn lượt**.
   - Làm bài theo từng câu: chọn A–D là biết đúng/sai **ngay tại máy** kèm giải thích, có nút **Bỏ qua câu này** (server tính là sai). Đã chọn thì khoá câu đó, đổi ý sẽ lệch với mảng nộp đi.
@@ -217,15 +219,18 @@ TextSummarizerAI/
 
   | Loại | Khách `d:<device_id>` | Tài khoản `u:<user_id>` |
   |---|---|---|
-  | Tóm tắt | 2 | 4 |
-  | Quiz | 1 | 2 |
-  | OCR | 1 | 2 |
+  | Tóm tắt | 3 | 4 |
+  | Quiz | 2 | 2 |
+  | OCR | 2 | 2 |
 
   Lý do rút xuống rất thấp so với trần cũ: **key Gemini free tier chỉ 20 lời gọi/ngày cho toàn bộ người dùng cộng chung** (xem dòng kế tiếp), nên mức 20/chủ thể trước đây tương đương "một người ăn hết hệ thống". Khách nhận mức thấp hơn tài khoản vì `X-Device-ID` đổi là bộ đếm reset lại từ đầu (mục 1.3 đã thừa nhận lỗ hổng này là chấp nhận được).
-  **Trạng thái áp dụng (2026-11-22):** bảng trên đã vào code, pytest xanh. Vai trò suy từ **tiền tố `owner_key`** (`d:` = khách, `u:` = tài khoản, `g:ai` = đồng hồ toàn cục) nên `limit_for(usage_type, owner)` không cần cột role nào; hằng số là `Config.GUEST_SUMMARY_LIMIT` / `GUEST_QUIZ_LIMIT` / `GUEST_OCR_LIMIT` và `ACCOUNT_*`, đọc từ env với mặc định đúng bảng này. **Chưa chạy migration trên Neon:** `usage_type` production vẫn chỉ nhận `SUMMARY`/`QUIZ`, nên OCR và đồng hồ AI chỉ thật sự ghi được sổ sau khi chủ dự án duyệt chạy `002_usage_type_ocr_ai.sql`.
+  **Trạng thái áp dụng (2026-11-22):** bảng trên đã vào code, pytest xanh, và **migration `002_usage_type_ocr_ai.sql` đã chạy trên Neon production** — `usage_quota.usage_type` nhận đủ `('SUMMARY','QUIZ','OCR','AI')`, nên cả bốn loại lượt đều ghi được sổ thật. Vai trò suy từ **tiền tố `owner_key`** (`d:` = khách, `u:` = tài khoản, `g:ai` = đồng hồ toàn cục) nên `limit_for(usage_type, owner)` không cần cột role nào; hằng số là `Config.GUEST_SUMMARY_LIMIT` / `GUEST_QUIZ_LIMIT` / `GUEST_OCR_LIMIT` và `ACCOUNT_*`, đọc từ env với mặc định đúng bảng này.
+  **Từ 2026-12-09, chỉ nhánh khách xảy ra thật:** GĐ4 hoãn nên không có đường nào sinh `owner_key` dạng `u:` — cả 5 chỗ gọi `owner_key()` đều chỉ truyền `device_id`. Trần `ACCOUNT_*` vẫn còn trong `Config`, `/config` và unit test với nghĩa "lịch làm việc", không phải hành vi đang chạy.
+  **Cùng ngày 2026-12-09, trần khách nới 2/1/1 → 3/2/2** (chủ dự án quyết). Lý do: khi không còn hạng tài khoản để vươn tới, trần quá thấp chỉ làm app trông keo mà không cứu được suất AI nào — nút thắt thật vẫn là đồng hồ 18 chia chung. Đánh đổi đã chấp nhận: một thiết bị giờ tiêu tối đa 3+2+2 = 7 trong 18 lời gọi AI của server, nên buổi học đông người sẽ chạm `AI_UNAVAILABLE` sớm hơn, và người đến sau gặp câu "máy chủ tạm ngừng" thay vì "bạn hết lượt".
 - **Hai con số này là trần phía người dùng, không phải năng lực phía server.** Key Gemini free tier chỉ 20 request/ngày cho một model, **cộng chung** tóm tắt + quiz + OCR (429 đo thật 2026-11-10: `generate_content_free_tier_requests, limit: 20`), và mỗi lần quiz retry tốn thêm 1, nghĩa là một mình `/summaries` cũng đủ làm key cạn trước khi hết quota của bất kỳ ai. Khi bật billing thì trần này tăng theo cấp paid; `usage_quota` vẫn là chỗ duy nhất chặn theo chủ thể.
 - **Đồng hồ lời gọi AI toàn cục: `DAILY_AI_CALL_LIMIT = 18`/ngày**, ghi trên **một dòng duy nhất** `owner_key='g:ai'`, `usage_type='AI'` của bảng `usage_quota` — không phải lượt của ai, mà là "hôm nay server còn được đốt bao nhiêu request Gemini". 18 = 20 của key trừ 2 để dành cho retry. Mọi route gọi AI đều giữ chỗ ở đây **trước** khi giữ lượt người dùng, và cách xử lý khi nó cạn khác nhau theo tính năng: tóm tắt lùi về bản TF-IDF và **không tốn lượt người dùng** (mục 5.6), quiz và OCR không có đường lùi nên trả 503 `AI_UNAVAILABLE` với câu "tạm ngừng hôm nay" riêng của từng tính năng. Dòng `g:ai` không bao giờ lộ trong `GET /usage` vì SELECT lọc theo `owner_key`.
-- Chủ thể (`owner_key`): người đã đăng nhập → `u:<user_id>`; khách → `d:<device_id>`.
+- Chủ thể (`owner_key`): khách → `d:<device_id>`; tài khoản → `u:<user_id>`. **Thực tế chạy từ 2026-12-09 chỉ có `d:`** vì GĐ4 hoãn; nhánh `u:` là thiết kế để dành.
+- **Giới hạn lượt là thỏa thuận lịch sự, không phải rào cản.** Không có tài khoản thì xoá dữ liệu ứng dụng hoặc đổi `X-Device-ID` là bộ đếm về 0. Đây là đánh đổi chấp nhận có ý thức: mục tiêu là buổi demo trong lớp, không phải chống gian lận. Nếu sau này cần chặn thật thì con đường là GĐ4, không phải thêm code quota.
 - Ngày tính theo múi giờ **Asia/Ho_Chi_Minh**, hiện thực bằng **offset cố định `+07:00`** (`timezone(timedelta(hours=7))`), không dùng `ZoneInfo`: Windows không có hệ thống zone database nên `ZoneInfo("Asia/Ho_Chi_Minh")` fail tới khi cài thêm `tzdata`, còn Render (Linux) lại chạy được — lệch môi trường như vậy dễ gây "test local hỏng, production đúng" và ngược lại. Việt Nam không có DST từ 1977 nên offset cố định cho ra cùng một mốc nửa đêm. Nếu sau này cần múi giờ theo từng người dùng thì chỉ đổi hằng số `VN_TZ` thành `ZoneInfo(user_tz)`.
 - Cách tính (chống bấm đúp/race): **đặt chỗ nguyên tử** trước khi gọi AI (SQL `INSERT ... ON CONFLICT DO UPDATE ... WHERE count < limit RETURNING`), nếu xử lý **thất bại** (lỗi validate sau đặt chỗ, lỗi hệ thống, `AI_UNAVAILABLE` của quiz/OCR, `OCR_NO_TEXT`) thì **hoàn lại** 1 lượt. Thành công bằng bản Gemini thì giữ.
   **Ngoại lệ TF-IDF (chốt 2026-11-22):** bản tóm tắt lưu thành công nhưng `source != "gemini"` thì **hoàn lượt người dùng**, vì bản rẻ do thuật toán ở máy tạo ra, không đốt lời gọi Gemini nào của người này. Matrix hoàn lượt là:
@@ -238,7 +243,7 @@ TextSummarizerAI/
   | Người dùng hết lượt trước khi gọi AI | không đổi | **hoàn** (chưa có lời gọi nào) |
   | Quiz/OCR fail sau khi gọi AI | **hoàn** | giữ |
 - Hết quota: `QUOTA_EXCEEDED` (429) — *"Bạn đã dùng hết quota trong ngày. Vui lòng quay lại vào ngày mai."*
-- Lưu trong **bảng DB `usage_quota`** (không dùng bộ nhớ RAM). `Flask-Limiter` chỉ chống spam theo IP (ví dụ 30 request/phút/IP; auth endpoints chặt hơn: 5/phút/IP).
+- Lưu trong **bảng DB `usage_quota`** (không dùng bộ nhớ RAM). `Flask-Limiter` chỉ chống spam theo IP (30 request/phút/IP). *(Mức chặt hơn 5/phút/IP cho các endpoint auth là thiết kế GĐ4 — chưa có endpoint nào cần.)*
 - **Ngoại lệ tạm thời (2026-11-10, phục vụ deploy sớm trước GĐ2):** vì GĐ1 chưa có DB, `Flask-Limiter` được dùng luôn cho mức **20 tóm tắt/ngày** và **20 OCR/ngày**, với `key_func` lấy **`X-Device-ID`** (fallback IP khi header vắng) chứ không theo IP — đứng sau proxy Render thì mọi user chung một IP egress, key theo IP sẽ gộp toàn bộ người dùng thành một. Hai giới hạn `per day` này là **cửa sổ rolling 24h trong RAM**, không phải mốc nửa đêm +07, và **Reset khi server khởi động lại hoặc thức dậy sau cold start**. Sang GĐ2, `quota_service.py` + bảng `usage_quota` thay thế hoàn toàn (đặt chỗ nguyên tử, đúng mốc nửa đêm +07, không mất khi restart); `Flask-Limiter` khi đó quay về đúng vai trò chống spam phút. **Trạng thái từ bước 2.5:** `POST /summaries` đã chuyển hẳn sang `quota_service` + bảng `usage_quota` (đặt chỗ trước khi gọi AI, hoàn lại khi xử lý thất bại) và `@limiter.limit("20 per day")` trên route bị bỏ trong chính bước đó — không có lúc nào endpoint bị hai bộ đếm cùng chặn, hoặc không bộ đếm nào. `POST /ocr` đã theo cùng bước 2.5 vào 2026-11-22: `@limiter.limit("20 per day")` bị bỏ trong chính thay đổi thêm sổ lượt OCR, không có lúc nào route bị hai bộ đếm cùng chặn hoặc không bộ đếm nào. `Flask-Limiter` từ đó chỉ còn vai trò chống spam phút trên mọi route.
 - Header `X-Device-ID` (UUID v4) bắt buộc với mọi endpoint nghiệp vụ; sai định dạng → `INVALID_DEVICE_ID`.
 
@@ -252,19 +257,17 @@ TextSummarizerAI/
 - **App hiển thị bản fallback bằng lời thông báo, không phải cảnh báo (chốt 2026-11-22):** thẻ kết quả ở Home khi `source == "tfidf"` kèm một dòng chữ phụ, màu `textSecondaryColor`, không icon lỗi — "Bản này dùng chế độ rút gọn của máy chủ nên văn phong đơn giản hơn bình thường. Lượt của bạn không bị trừ; hãy bấm "Tóm tắt văn bản" lại khi máy chủ AI rảnh để nhận bản đầy đủ." Lý do không được dùng màu đỏ/cảnh báo: hai nguyên nhân ra bản này (key cạn, Gemini lỗi) đều không phải lỗi của người dùng, và lượt của họ đã được hoàn nên nói "cảnh báo" là nói sai.
 
 ### 5.7. Quyền sở hữu & truy cập (chống IDOR)
-- Danh tính người gọi: có JWT hợp lệ → `user_id`; ngược lại dùng `X-Device-ID`.
+- Danh tính người gọi: **chỉ `X-Device-ID`** (GĐ4 hoãn nên không có JWT). Mẫu SQL vẫn chừa chỗ cho `user_id` vì cột đã tồn tại trong DB từ đầu.
 - Bản ghi được phép truy cập khi `user_id = người gọi` **hoặc** (`user_id IS NULL` và `device_id = X-Device-ID`).
 - Không thuộc người gọi → trả `NOT_FOUND` (404), không tiết lộ sự tồn tại.
 - **Cách cài đặt (từ bước 2.6):** điều kiện sở hữu là một mẫu SQL duy nhất trong `history_service.py`
   `(user_id = %s OR (user_id IS NULL AND device_id = %s))` và nằm **trong chính câu SELECT/DELETE**,
   không kiểm tra bằng `if` sau khi đọc. Route không tự viết `WHERE` riêng, nên không thể quên bước kiểm tra.
-  Khi chưa có JWT, `user_id = NULL` làm vế đầu không bao giờ đúng — cùng một câu lệnh dùng được cho cả 4 giai đoạn.
+  Với hệ thống chỉ có khách, `user_id` luôn `NULL` nên vế đầu không bao giờ đúng — câu lệnh vẫn chạy đúng, chỉ là vế sau làm hết việc. Giữ nguyên vế đầu là quyết định thiết kế từ đầu (lược đồ DB dựng đủ cho cả 4 giai đoạn, cột thừa để trống), **không phải** code chờ GĐ4.
 - **Quiz kiểm sở hữu qua bản tóm tắt cha (từ bước 3.3):** mọi câu đọc `quiz_sessions` đều
   `JOIN summaries s ON s.id = qs.summary_id` rồi áp cùng mẫu điều kiện cho `s.`
   (`(s.user_id = %s OR (s.user_id IS NULL AND s.device_id = %s))`), không lọc theo `qs.user_id`.
-  Lý do: GĐ4 gộp khách vào tài khoản chỉ sửa `summaries.user_id`, còn `quiz_sessions.user_id` của bản ghi cũ
-  vẫn `NULL` — nếu quiz tự kiểm tra cột của nó thì dữ liệu cũ "biến mất" khỏi mắt người dùng ngay sau khi đăng nhập.
-  Cách này cũng khớp ý nghĩa của API: người xem được bản tóm tắt thì xem được quiz của nó.
+  Lý do chính là API: người xem được bản tóm tắt thì xem được quiz của nó. Lý do phụ (để dành cho GĐ4): khi gộp khách vào tài khoản, bản ghi quiz cũ vẫn giữ `user_id = NULL` nên nếu quiz tự kiểm tra cột của nó thì dữ liệu cũ "biến mất" khỏi mắt người dùng sau khi đăng nhập.
   `list_quizzes` chạy thêm một câu `SELECT 1 FROM summaries s WHERE s.id = %s AND …` **trước** khi liệt kê,
   để id của người khác trả 404 chứ không phải danh sách rỗng.
   Ràng buộc của mẫu điều kiện này có một mặt trái phải nhớ: nó **mang alias `s.`**, nên mọi câu dùng nó phải tự khai báo
@@ -273,7 +276,7 @@ TextSummarizerAI/
 - **Lượt làm bài cũng đi qua bản tóm tắt cha (từ bước 3.4):** `quiz_attempts` không tự kiểm tra cột của nó mà
   `JOIN quiz_sessions qs … JOIN summaries s` rồi áp cùng mẫu điều kiện cho `s.`; hai endpoint attempts đều chạy
   một câu kiểm tra quiz trước (`get_quiz`) nên id của người khác 404 ở cả POST lẫn GET.
-- **Gộp dữ liệu khi đăng nhập/đăng ký-xác thực:** nếu có `X-Device-ID`, chạy trong 1 transaction:
+- **Gộp dữ liệu khi đăng nhập/đăng ký-xác thực** *(thiết kế để dành cho GĐ4 — chưa có code nào chạy đoạn này, và với hệ thống chỉ có khách thì `user_id` không bao giờ được ghi)*: nếu có `X-Device-ID`, chạy trong 1 transaction:
   ```sql
   UPDATE summaries      SET user_id = :uid WHERE device_id = :did AND user_id IS NULL;
   UPDATE quiz_sessions  SET user_id = :uid WHERE device_id = :did AND user_id IS NULL;
@@ -288,9 +291,10 @@ TextSummarizerAI/
 - `.env` vào `.gitignore` **ngay commit đầu tiên**. Lộ key Gemini lên GitHub sẽ bị bot quét trong vài phút.
 - **Prompt injection:** tách system instruction và nội dung người dùng; bọc nội dung trong `<document>...</document>` và dặn model coi mọi thứ bên trong là dữ liệu, không phải lệnh (xem `PROMPTS.md`).
 - **Log:** không ghi nội dung văn bản, OTP, mật khẩu, token (xem `CLAUDE.md`).
-- Mật khẩu: bcrypt, tối thiểu 8 ký tự.
+- Mật khẩu: bcrypt, tối thiểu 8 ký tự. *(Quy tắc của GĐ4 đã hoãn — hiện hệ thống không có mật khẩu nào để xét.)*
 
-### 5.9. Tài khoản, OTP, JWT
+### 5.9. Tài khoản, OTP, JWT — **HOÃN VÔ THỜI HẠN (2026-12-09)**
+Mục này còn lại làm tài liệu tham khảo: bảng `users`/`otp_codes` đã tồn tại trên Neon với `user_id` FK từ `summaries`, `quiz_sessions`, `quiz_attempts`, và **không được drop** vì các FK đó. Không có route, service, màn hình hay test nào ở trên thi hành các dòng dưới đây.
 - Đăng ký: tạo user `is_verified=FALSE` → gửi OTP → `verify-otp` → `is_verified=TRUE` và trả JWT.
 - Đăng nhập: chỉ khi đã xác thực, sai → `INVALID_CREDENTIALS`, chưa xác thực → `EMAIL_NOT_VERIFIED`.
 - Quên mật khẩu: OTP `RESET_PASSWORD` → `reset-password` (email + otp + mật khẩu mới). Phản hồi `forgot-password` **luôn thành công** dù email có tồn tại hay không (chống dò email).
@@ -334,10 +338,11 @@ Xem `API.md` (danh sách endpoint, JSON mẫu, bảng error_code).
 ## 8. Giai đoạn thi công
 
 Xem `PHASES.md` (kèm tiêu chí hoàn thành). Tóm tắt:
-1. **GĐ1:** Tóm tắt (Gemini + TF-IDF), không DB. Làm backend chạy bằng curl trước, rồi mới nối Flutter.
-2. **GĐ2:** PostgreSQL, mã hóa, lịch sử, quota.
-3. **GĐ3:** Quiz.
-4. **GĐ4:** Auth, OTP, deploy Render, xuất APK.
+1. **GĐ1:** Tóm tắt (Gemini + TF-IDF), không DB. Làm backend chạy bằng curl trước, rồi mới nối Flutter. *(xong)*
+2. **GĐ2:** PostgreSQL, mã hóa, lịch sử, quota. *(xong)*
+3. **GĐ3:** Quiz. *(xong)*
+4. **GĐ4 — HOÃN VÔ THỜI HẠN (2026-12-09):** Auth, OTP.
+5. **Production (thuộc phạm vi bàn giao, không phải auth):** deploy Render, build APK release, chạy lại `testdata/` trên bản production. Xem `PHASES.md` mục "Production".
 
 ---
 

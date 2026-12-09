@@ -5,9 +5,9 @@ Base URL: `https://<host>/api/v1`  ·  Content-Type: `application/json` (trừ u
 ## 1. Header chung
 | Header | Bắt buộc | Ý nghĩa |
 |---|---|---|
-| `X-Device-ID` | Có (mọi endpoint nghiệp vụ) | UUID v4 do app tạo, lưu trong `flutter_secure_storage`; từ 2026-11-10 còn là **khóa tính giới hạn 20 lượt/ngày** (thay cho IP, vì backend chạy sau proxy Render) |
+| `X-Device-ID` | Có (mọi endpoint nghiệp vụ) | UUID v4 do app tạo, lưu trong `flutter_secure_storage`; từ 2026-11-10 còn là **chìa khóa xác định chủ thể tính lượt** (`d:<device_id>` trong bảng `usage_quota`, khách 2 tóm tắt / 1 quiz / 1 OCR mỗi ngày — SPEC 5.5) |
 | `X-App-Version` | Có | Ví dụ `1.0.0`; thấp hơn `min_app_version` → 426 |
-| `Authorization: Bearer <JWT>` | Tùy chọn | Có → định danh theo user; không có → theo device |
+| `Authorization: Bearer <JWT>` | **Không dùng** | Định danh theo user thuộc GĐ4 (hoãn 2026-12-09). Backend chưa từng đọc header này, app đã bỏ luôn nhánh gắn header |
 
 ## 2. Định dạng response chuẩn
 **Thành công (200/201):**
@@ -27,25 +27,27 @@ App **hiển thị nguyên văn `message`** cho mọi lỗi mà request đi tớ
 |---|---|---|---|---|
 | GET | `/health` *(không có prefix `/api/v1`)* | Không | 1 | Kiểm tra sống (Render, ping) |
 | GET | `/config` | Không | 1 | `min_app_version`, giới hạn |
-| POST | `/summaries` | Device/JWT | 1 (GĐ2 lưu DB) | Tóm tắt văn bản |
-| POST | `/files/extract` | Device/JWT | 1 | Trích text từ TXT/DOCX/PDF |
-| GET | `/usage` | Device/JWT | 2 | Lượt còn lại hôm nay |
-| GET | `/summaries?page=&limit=` | Device/JWT | 2 | Danh sách lịch sử (phân trang) |
-| GET | `/summaries/{id}` | Device/JWT | 2 | Chi tiết (gồm văn bản gốc) |
-| DELETE | `/summaries/{id}` | Device/JWT | 2 | Xóa (cascade quiz) |
-| POST | `/summaries/{id}/quizzes` | Device/JWT | 3 | Tạo quiz |
-| GET | `/summaries/{id}/quizzes` | Device/JWT | 3 | Danh sách quiz của bản tóm tắt |
-| GET | `/quizzes/{id}` | Device/JWT | 3 | Chi tiết quiz + câu hỏi |
-| POST | `/quizzes/{id}/attempts` | Device/JWT | 3 | Nộp bài, chấm điểm |
-| GET | `/quizzes/{id}/attempts` | Device/JWT | 3 | Lịch sử làm bài |
-| POST | `/auth/register` | Không | 4 | Đăng ký, gửi OTP |
-| POST | `/auth/verify-otp` | Không | 4 | Xác thực OTP đăng ký, trả JWT |
-| POST | `/auth/resend-otp` | Không | 4 | Gửi lại OTP |
-| POST | `/auth/login` | Không | 4 | Đăng nhập, trả JWT, gộp dữ liệu khách |
-| POST | `/auth/forgot-password` | Không | 4 | Gửi OTP đặt lại mật khẩu |
-| POST | `/auth/reset-password` | Không | 4 | Đặt mật khẩu mới bằng OTP |
-| GET | `/auth/me` | JWT | 4 | Thông tin tài khoản |
-| POST | `/ocr` | Device/JWT | 1 | Gemini Vision OCR |
+| POST | `/summaries` | Device | 1 (GĐ2 lưu DB) | Tóm tắt văn bản |
+| POST | `/files/extract` | Device | 1 | Trích text từ TXT/DOCX/PDF |
+| GET | `/usage` | Device | 2 | Lượt còn lại hôm nay |
+| GET | `/summaries?page=&limit=` | Device | 2 | Danh sách lịch sử (phân trang) |
+| GET | `/summaries/{id}` | Device | 2 | Chi tiết (gồm văn bản gốc) |
+| DELETE | `/summaries/{id}` | Device | 2 | Xóa (cascade quiz) |
+| POST | `/summaries/{id}/quizzes` | Device | 3 | Tạo quiz |
+| GET | `/summaries/{id}/quizzes` | Device | 3 | Danh sách quiz của bản tóm tắt |
+| GET | `/quizzes/{id}` | Device | 3 | Chi tiết quiz + câu hỏi |
+| POST | `/quizzes/{id}/attempts` | Device | 3 | Nộp bài, chấm điểm |
+| GET | `/quizzes/{id}/attempts` | Device | 3 | Lịch sử làm bài |
+| POST | `/auth/register` | Không | **4 — hoãn, chưa triển khai** | Đăng ký, gửi OTP |
+| POST | `/auth/verify-otp` | Không | **4 — hoãn, chưa triển khai** | Xác thực OTP đăng ký, trả JWT |
+| POST | `/auth/resend-otp` | Không | **4 — hoãn, chưa triển khai** | Gửi lại OTP |
+| POST | `/auth/login` | Không | **4 — hoãn, chưa triển khai** | Đăng nhập, trả JWT, gộp dữ liệu khách |
+| POST | `/auth/forgot-password` | Không | **4 — hoãn, chưa triển khai** | Gửi OTP đặt lại mật khẩu |
+| POST | `/auth/reset-password` | Không | **4 — hoãn, chưa triển khai** | Đặt mật khẩu mới bằng OTP |
+| GET | `/auth/me` | JWT | **4 — hoãn, chưa triển khai** | Thông tin tài khoản |
+
+Bảy dòng `/auth/*` cuối bảng **không tồn tại trên server**: mọi request tới chúng trả 404. Hợp đồng vẫn ghi ở đây vì lược đồ DB (`users`, `otp_codes`) đã dựng sẵn từ đầu — chi tiết mẫu ở cuối mục 4 đều là **thiết kế để dành**.
+| POST | `/ocr` | Device | 1 | Gemini Vision OCR |
 
 ## 4. Chi tiết & JSON mẫu
 
@@ -55,7 +57,7 @@ Request:
 { "text": "<400–30000 ký tự>", "length": "medium" }
 ```
 `length`: `short | medium | long`, mặc định `medium`.
-Giới hạn theo `X-Device-ID`: **2 lượt tóm tắt/ngày cho khách, 4 cho tài khoản** (hết → 429 `QUOTA_EXCEEDED`) và 30 request/phút (→ 429 `RATE_LIMITED`). Trần do bảng `usage_quota` giữ (đặt chỗ nguyên tử, mốc nửa đêm +07, không mất khi restart server); `Flask-Limiter` chỉ còn vai trò 30 request/phút trên route này.
+Giới hạn theo `X-Device-ID`: **3 lượt tóm tắt/ngày cho khách, 4 cho tài khoản** (hết → 429 `QUOTA_EXCEEDED`) và 30 request/phút (→ 429 `RATE_LIMITED`). Trần do bảng `usage_quota` giữ (đặt chỗ nguyên tử, mốc nửa đêm +07, không mất khi restart server); `Flask-Limiter` chỉ còn vai trò 30 request/phút trên route này.
 Đứng sau trần người dùng còn một **đồng hồ toàn cục 18 lời gọi AI/ngày cho cả server** (`g:ai`): cạn là hết, nhưng `/summaries` **không** báo lỗi — nó tự lùi về bản TF-IDF và **không trừ lượt người dùng** (201, `source: "tfidf"`). `POST /ocr` và tạo quiz không có đường lùi nên trả 503 `AI_UNAVAILABLE`.
 Độ dài bản tóm tắt = tỷ lệ số từ bản gốc (12% / 22% / 35%, kẹp trong 25–120 / 40–260 / 60–450 từ). Mốc `medium` cần bản gốc ≥ 1.000 ký tự, `long` cần ≥ 2.000 ký tự; chưa đạt thì trả `LENGTH_NOT_UNLOCKED`.
 
@@ -99,18 +101,18 @@ Response:
 ```
 Lỗi: `FILE_TOO_LARGE` (413), `FILE_UNSUPPORTED` (sai định dạng), `OCR_NO_TEXT` (không nhận diện được chữ), `QUOTA_EXCEEDED` (429, hết lượt OCR của mình), `AI_UNAVAILABLE` (503, máy chủ AI hết ngân sách), `INVALID_DEVICE_ID` (400).
 
-Ghi chú (từ 2026-11-22): OCR có sổ lượt riêng trong `usage_quota` với `usage_type = 'OCR'` — **khách 1, tài khoản 2 lượt/ngày**, không trừ vào lượt tóm tắt; bộ đếm `Flask-Limiter` "20 per day" từng chặn route này đã gỡ để không có hai sổ cùng ghi nợ. `OCR_NO_TEXT` được **hoàn lượt** vì ảnh không có chữ thì chưa hề tốn công nhận dạng. Khi đồng hồ AI toàn cục 18/ngày cạn, route trả 503 kèm message riêng: *"Công cụ quét ảnh tạm ngừng hôm nay vì máy chủ AI đã hết lượt. Vui lòng thử lại sau nửa đêm."* — khác hẳn 429 "bạn hết lượt" để app không gộp hai chuyện.
+Ghi chú (từ 2026-11-22): OCR có sổ lượt riêng trong `usage_quota` với `usage_type = 'OCR'` — **khách 2, tài khoản 2 lượt/ngày** (nới từ 1 ngày 2026-12-09), không trừ vào lượt tóm tắt; bộ đếm `Flask-Limiter` "20 per day" từng chặn route này đã gỡ để không có hai sổ cùng ghi nợ. `OCR_NO_TEXT` được **hoàn lượt** vì ảnh không có chữ thì chưa hề tốn công nhận dạng. Khi đồng hồ AI toàn cục 18/ngày cạn, route trả 503 kèm message riêng: *"Công cụ quét ảnh tạm ngừng hôm nay vì máy chủ AI đã hết lượt. Vui lòng thử lại sau nửa đêm."* — khác hẳn 429 "bạn hết lượt" để app không gộp hai chuyện.
 
 ### GET `/usage`
 ```json
 { "success": true, "message": "Xử lý thành công",
-  "data": { "summary": { "used": 1, "limit": 2, "remaining": 1 },
-            "quiz":    { "used": 0, "limit": 1, "remaining": 1 },
-            "ocr":     { "used": 1, "limit": 1, "remaining": 0 },
+  "data": { "summary": { "used": 1, "limit": 3, "remaining": 2 },
+            "quiz":    { "used": 2, "limit": 2, "remaining": 0 },
+            "ocr":     { "used": 1, "limit": 2, "remaining": 1 },
             "resets_at": "2026-11-04T00:00:00+07:00" } }
 ```
-Chủ thể là `d:<X-Device-ID>` (mãi tới GĐ4 mới có `u:<user_id>`); `used`/`remaining` đọc thật từ bảng `usage_quota`, `remaining` không bao giờ âm; `resets_at` là nửa đêm +07 kế tiếp. Thiếu `DATABASE_URL` → 500 `INTERNAL_ERROR` (endpoint không đoán số lượt).
-`limit` đã là trần **của đúng vai trò người gọi** (khách 2/1/1, tài khoản 4/2/2 theo SPEC 5.5) nên app chỉ việc in `remaining`, không tự chia vai trò. Khối `ocr` thêm vào 2026-11-22; app đọc ba số này để in một dòng ở đầu Home. Đồng hồ toàn cục `g:ai` **không bao giờ** xuất hiện ở đây — SELECT lọc theo `owner_key`, và đó là chuyện của server chứ không phải lượt của ai.
+Chủ thể luôn là `d:<X-Device-ID>` — nhánh `u:<user_id>` thuộc GĐ4 đã hoãn (2026-12-09) nên không xảy ra ở bản bàn giao; `used`/`remaining` đọc thật từ bảng `usage_quota`, `remaining` không bao giờ âm; `resets_at` là nửa đêm +07 kế tiếp. Thiếu `DATABASE_URL` → 500 `INTERNAL_ERROR` (endpoint không đoán số lượt).
+`limit` đã là trần **của đúng vai trò người gọi** — trong thực tế chỉ có khách 3/2/2 (nới từ 2/1/1 ngày 2026-12-09), còn tài khoản 4/2/2 là thiết kế để dành (SPEC 5.5) — nên app chỉ việc in `remaining`, không tự chia vai trò. Khối `ocr` thêm vào 2026-11-22; app đọc ba số này để in một dòng ở đầu Home. Đồng hồ toàn cục `g:ai` **không bao giờ** xuất hiện ở đây — SELECT lọc theo `owner_key`, và đó là chuyện của server chứ không phải lượt của ai.
 Vì `POST /ocr` không trả khối `usage`, app gọi lại `GET /usage` ngay sau mỗi lần quét ảnh (tương tự: sau mỗi lần tạo quiz thành công) để dòng lượt không hiển thị số của lúc trước.
 
 ### GET `/summaries?page=1&limit=20`
@@ -201,6 +203,10 @@ Toàn bộ lượt làm bài của một quiz, mới nhất trước (`submitted
 
 > Trạng thái app (2026-11-11): mục **"Các lần làm trước"** ở màn kết quả quiz gọi endpoint này ngay sau khi nộp bài, lọc bỏ lượt vừa nộp rồi liệt kê điểm + thời điểm (mới nhất trước). Lỗi tải chỉ làm ẩn mục, không chặn màn điểm. Đường dẫn và shape đã kiểm khớp với `app.url_map`.
 
+### Nhóm `/auth/*` — GĐ4 **HOÃN VÔ THỜI HẠN** (chủ dự án quyết 2026-12-09)
+
+Bảy endpoint dưới đây **chưa được cài đặt**: không có `auth_routes.py`, không có `auth_service.py`, `app.py` không đăng ký blueprint nào cho chúng, nên mọi đường dẫn trả 404. `requirements.txt` cũng **không** chứa `PyJWT` hay `bcrypt`. Các JSON mẫu giữ nguyên làm **thiết kế để dành**, không mô tả hành vi đang chạy.
+
 ### POST `/auth/register`
 ```json
 { "email": "a@example.com", "password": "Min8chars!" }
@@ -270,5 +276,7 @@ Hai khóa phẳng `daily_summary`/`daily_quiz` (mặc định 20 cho mọi chủ
 | `UPDATE_REQUIRED` | 426 | Vui lòng cập nhật ứng dụng lên phiên bản mới. |
 | `AI_UNAVAILABLE` | 503 | Mặc định: "Tính năng tạo quiz tạm thời không khả dụng. Vui lòng thử lại sau." **Hai route quá hạn đã gửi message riêng của chúng** — quiz: "Tính năng tạo quiz tạm ngừng hôm nay vì máy chủ AI đã hết lượt. Vui lòng thử lại sau nửa đêm." · OCR: "Công cụ quét ảnh tạm ngừng hôm nay vì máy chủ AI đã hết lượt. Vui lòng thử lại sau nửa đêm." Quiz còn dùng mã này khi JSON Gemini hỏng sau 1 lần retry. |
 | `INTERNAL_ERROR` | 500 | Đã có lỗi xảy ra. Vui lòng thử lại. *(riêng trường hợp pool DB hết chỗ → **503** "Máy chủ đang bận, vui lòng thử lại sau ít phút.")* |
+
+Bốn mã `UNAUTHORIZED`, `INVALID_CREDENTIALS`, `EMAIL_NOT_VERIFIED`, `EMAIL_EXISTS` và cả nhóm `OTP_*` **đã được khai báo trong `backend/utils/errors.py` nhưng không route nào raise** — chúng thuộc GĐ4 đã hoãn, giữ lại vì bảng `users`/`otp_codes` đã tồn tại. App không có nhánh xử lý nào cho chúng.
 
 Ghi chú: tóm tắt **không bao giờ** trả `AI_UNAVAILABLE` — khi đồng hồ AI toàn cục cạn thì nó trả 201 với `source: "tfidf"` và hoàn lượt người dùng. `QUOTA_EXCEEDED` và `AI_UNAVAILABLE` là hai tình huống khác nhau và app phải hiện đúng message server gửi: "hết lượt của bạn" ≠ "máy chủ AI tạm ngừng hôm nay".

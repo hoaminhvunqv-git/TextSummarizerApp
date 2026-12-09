@@ -3,10 +3,13 @@
 > AI cập nhật file này sau MỖI bước xong, trước khi đề xuất commit.
 
 ## Đang ở
-**2026-11-22 (cuối ngày): khối A+B quota đã vào code, chưa chạy migration.** Bộ giới hạn theo vai trò (khách 2/1/1, tài khoản 4/2/2), đồng hồ lời gọi AI toàn cục 18/ngày, OCR chuyển từ Flask-Limiter sang `usage_quota`, và luật "bản TF-IDF thì hoàn lượt người dùng" đã xong cả backend lẫn app. `pytest` **327 passed / 1 deselected**, `flutter analyze` sạch, `flutter test` **32 passed**.
-**Việc chặn tay người dùng:** `usage_quota` trên Neon vẫn chỉ nhận `usage_type IN ('SUMMARY','QUIZ')`. Code mới ghi thêm `OCR` và `AI`, nên **chạy migration `002_usage_type_ocr_ai.sql` trước khi bật server mới** — nếu không, mọi request tóm tắt/quiz/OCR sẽ 500 ngay ở câu INSERT đầu tiên (`CHECK` vi phạm), kể cả tóm tắt. Lệnh: `cd backend && python database/migrate.py`.
+**2026-12-09: Giai đoạn 4 (tài khoản, OTP, JWT, email) hoãn vô thời hạn** theo quyết định của chủ dự án — sản phẩm bàn giao ở chế độ **khách theo `X-Device-ID`**, không có đăng ký/đăng nhập. Lý do: thời gian có hạn và vấn đề riêng tư của chủ dự án. Không có dòng code auth nào bị xoá vì **chưa từng tồn tại** (6 blueprint đều là business, decorator duy nhất `require_device_and_version` không đọc JWT, app không có màn hình đăng nhập nào); chỉ có docs đổi nhãn và vài hàm chết bị cắt (xem "Thay đổi thiết kế 2026-12-09").
+
+**2026-11-22: khối A+B quota đã vào code và migration đã chạy xong trên Neon.** Bộ giới hạn theo vai trò (khách 2/1/1, tài khoản 4/2/2), đồng hồ lời gọi AI toàn cục 18/ngày, OCR chuyển từ Flask-Limiter sang `usage_quota`, và luật "bản TF-IDF thì hoàn lượt người dùng" đã xong cả backend lẫn app. `pytest` **327 passed / 1 deselected**, `flutter analyze` sạch, `flutter test` **32 passed**. Ba commit: `994d5de` (backend), `7914bb2` (app), `e005825` (docs).
+**Migration `002_usage_type_ocr_ai.sql` ĐÃ áp dụng trên Neon production ngày 2026-11-22** (chủ dự án duyệt). Kiểm lại sau khi chạy: `usage_quota.usage_type_check` nhận đúng `('SUMMARY','QUIZ','OCR','AI')`, bảng còn đúng **một** ràng buộc CHECK, 6 ràng buộc NOT NULL/UNIQUE/PK nguyên vẹn, **8 dòng dữ liệu không đổi**, ledger `schema_migrations` = `['001_init.sql','002_usage_type_ocr_ai.sql']`. Không còn việc chặn tay nào phía DB.
 Ba lần vấp cùng một bệnh trong hai ngày 16 và 22/11, đều là đường truyền chứ không phải code: hoặc Flask chưa bật (thiếu bước kích hoạt `.venv`), hoặc `adb reverse` bị xoá khi rút/cắm cáp — dấu hiệu luôn là "Chưa đọc được lượt còn lại hôm nay." trong khi `GET /health` vẫn 200.
-Còn mở, xếp theo thứ tự đáng làm: **(a)** chạy migration + smoke test thiết bị thật cho ba dòng lượt mới trên Home, **(b)** Giai đoạn 1.5 deploy (thầy yêu cầu, đang bàn hình thức), **(c)** Giai đoạn 4 tài khoản/OTP (chờ domain email + hộp thư thứ hai).
+Còn mở, xếp theo thứ tự đáng làm (từ 2026-12-09, sau khi bỏ GĐ4): **(a)** smoke test thiết bị thật cho ba dòng lượt mới trên Home — việc duy nhất còn lại của task migration, **(b)** tạo Render Web Service thật + build/run production trỏ `https://<app>.onrender.com` rồi chạy lại `testdata/` (mục "Production" trong `PHASES.md`), **(c)** gắn tag `v0.1-phase1`…`v0.3-phase3`. **GĐ4 tài khoản/OTP không còn trong danh sách.** Việc "Đang đánh thức máy chủ..." từng nằm ở SPEC 2.3 đã code xong ngày 09/12, chỉ chờ bấm thật trên máy.
+Cổ chai thật của buổi demo **không phải** việc bỏ GĐ4 mà là **trần 18 lời gọi AI/ngày cho toàn bộ người dùng cộng chung**: khoảng 18 bạn bấm mỗi người một bản là cả lớp rơi về bản TF-IDF (vẫn ra kết quả, kèm lời thông báo "chế độ rút gọn"), quiz và OCR báo tạm dừng. Kiểm tra nhanh trước khi lên lớp: xem `count` của dòng `owner_key='g:ai'` trong `usage_quota`.
 
 ## Đã xong
 - Bước 0: .gitignore, CLAUDE.md, docs/, testdata/, schema.sql, .env, .env.example
@@ -169,13 +172,35 @@ Còn mở, xếp theo thứ tự đáng làm: **(a)** chạy migration + smoke t
 - **3.5b — ĐÓNG 2026-11-22** (xác nhận của người dùng theo nhóm chức năng: "dán, đính kèm file, lịch sử, quiz hoạt động"). Chi tiết các dòng phụ bên dưới vẫn còn nguyên làm tài liệu kiểm khi cần, nhưng **chưa được ghi nhận từng dòng** trong lượt 22/11 — cụ thể là: kéo thả refresh, cuộn nạp trang 2, hộp xác nhận xóa, empty state, màn lỗi ngoại tuyến, báo "hết lượt" ≠ "mất mạng", bản <400 ký tự tắt nút, và "Các lần làm trước" sau lần nộp thứ hai.
   - Các dòng kiểm dự kiến, giữ nguyên để dùng khi cần: bật server local + `adb reverse tcp:5000 tcp:5000`, mở app → Lịch sử → một bản tóm tắt ≥400 ký tự → card "Trắc nghiệm" → bấm **Tạo quiz mới** (chờ ~20–30s, nút phải khoá và hiện "Đang tạo quiz, khoảng 30 giây..."), làm hết 9 câu: chọn là hiện đúng/sai + giải thích ngay, thử **Bỏ qua câu này** (vẫn hiện giải thích, bộ đếm "Đã trả lời" không tăng), bấm **Nộp bài** → màn điểm phải khớp `đúng / tổng số câu × 10` làm tròn 1 chữ số, bấm **Làm lại** (mảng đáp án xoá hết, nộp lại không trừ lượt — kiểm `GET /api/v1/usage` giữ nguyên `quiz.used`). Nộp lần thứ hai xong phải thấy mục **"Các lần làm trước"** liệt kê điểm lần đầu (không có lượt vừa nộp); lần đầu làm thì mục này ẩn. Mở lại quiz cũ từ danh sách: phải **không** tốn lượt. Bản <400 ký tự: nút tạo bị tắt kèm dòng giải thích. Mất mạng khi đang nộp bài: SnackBar giữ đáp án, bấm lại không phải làm từ đầu.
 
+## Thay đổi thiết kế (2026-12-09)
+- **Chủ dự án bỏ Giai đoạn 4** (đăng ký, đăng nhập, OTP, email, JWT): *"tình hình là tôi sẽ bỏ phrase 4 vì thời gian có hạn cũng như vài vấn đề riêng tư"*. Sản phẩm bàn giao chạy hoàn toàn ở chế độ khách theo `X-Device-ID`.
+  - **Không có code auth nào bị xoá vì chưa từng tồn tại**: `app.py` chỉ đăng ký 6 blueprint business; decorator duy nhất `require_device_and_version` không đọc header `Authorization`; app không có màn hình đăng nhập/đăng ký nào. Việc của GĐ4 vì thế chỉ còn là **đổi nhãn tài liệu**.
+  - **Chính sách sửa docs: dán nhãn "hoãn", không xoá thiết kế.** Lược đồ DB đã dựng đủ `users`/`otp_codes` + cột `user_id` ngay từ GĐ2 nên hai bảng này **không được drop** (FK từ `summaries`, `quiz_sessions`, `quiz_attempts` đang trỏ tới). `API.md` và SPEC 5.9 giữ nguyên làm hợp đồng để dành, chỉ ghi rõ "chưa triển khai".
+  - Hệ quả phải nói thẳng: `X-Device-ID` đổi là bộ đếm về 0, nên **bộ giới hạn lượt là thỏa thuận lịch sự chứ không phải rào cản**. Đã ghi thành dòng hiển thị trong SPEC 1.3 và 5.5 thay vì giấu ở chú thích.
+- **Việc deploy/APK tách khỏi GĐ4 thành mục "Production"** trong `PHASES.md` (bước 6–8 và DoD cũ vẫn còn hiệu lực: biến môi trường, `--dart-define=BASE_URL`, keystore, `testdata/` trên bản production). Nếu không tách thì bỏ GĐ4 sẽ làm mất luôn checklist deploy — thứ thầy đang yêu cầu.
+- **Sửa các chỗ tài liệu sai/hết hạn**: SPEC 2.2 từng liệt kê `bcrypt`/`PyJWT`/`requests` như thể đã cài (chưa bao giờ có trong `requirements.txt`); `PHASES.md` DoD 1.5 còn ghi ngưỡng "21 lượt" trong khi trần khách là 2; SPEC 5.5 và mục này còn ghi "migration CHƯA chạy trên Neon" trong khi `002` đã áp dụng ngày 22/11; `render.yaml` thiếu 4 biến giới hạn lượt.
+- **Cắt dead code JWT trong app** (`storage_service.dart` mất `_tokenKey`/`getToken`/`saveToken`/`clearToken`, `api_client.dart` mất nhánh gắn `Authorization` luôn-false). `flutter_secure_storage` vẫn ở lại vì nó chứa `device_id`.
+- **Thêm cột mốc "máy chủ đang nguội" vào `render.yaml`/`config.py`/`.env.example`**: biến `ACCOUNT_*` và `JWT_SECRET`/`BREVO_*` được chú thích ngay tại chỗ là GĐ4 hoãn, không có đường nào sinh ra chúng — để người sau không tưởng hệ thống đang phân vai trò thật.
+- **S13 — "Đang đánh thức máy chủ..." (đóng SPEC 2.3 và DoD GĐ4 cũ, đồng thời là bước 2 của GĐ1B trong `PHASES.md`)**: làm khác kế hoạch một chỗ, có lý do.
+  - Kế hoạch ban đầu là bấm đồng hồ 8s cho **mọi** request, đúng từng chữ SPEC 2.3. Đã loại: quiz ấm đo thật mất 17–29s, tóm tắt ấm ~10s, nghĩa là dòng "đang đánh thức máy chủ" sẽ hiện trong **hầu hết** lần dùng bình thường và nói sai sự thật. Báo sai nhiều lần thì người dùng không tin dòng đó nữa khi cold start thật xảy ra.
+  - Cách đang chạy: `ApiClient` nhớ lần nhận phản hồi HTTP gần nhất; dưới 5 phút kể từ lần đó thì server đang thức → mốc gợi ý là **25s**; chưa từng có phản hồi hoặc nguội quá 5 phút → mốc **8s** (Neon auto-suspend ~5 phút, Render free ~15 phút). Cùng một dòng chữ, chỉ khác lúc nó bật.
+  - File: `mobile/lib/core/wake_hint.dart` (mới, `WakeHint`), `api_client.dart` (`likelyColdStart`, `wakeHintAfter`), `summary_provider.dart` (dùng cho tóm tắt + OCR), `quiz_provider.dart` (dùng cho tạo quiz), nhãn đổi ở `home_view.dart` và `summary_detail_view.dart`.
+- **Số kiểm chứng của lượt này**: `pytest` **327 passed / 1 deselected**, `flutter analyze` **No issues found**, `flutter test` **34 passed** (6 file, thêm `mobile/test/wake_hint_test.dart` — 2 widget test: máy chưa từng trả lời thì gợi ý bật ở giây 8, máy đang ấm thì giây 20 **chưa** được bật và giây 25 thì bật).
+- **Trần khách nới 2/1/1 → 3/2/2 (2026-12-09, chủ dự án duyệt "3,2,2 đi nhé")**: đổi vì GĐ4 hoãn nên không còn hạng tài khoản để người dùng vươn tới, giữ trần quá thấp chỉ làm app trông keo mà không cứu được suất AI nào.
+  - Ba nguồn khai báo phải đi cùng nhau: `backend/config.py` (mặc định thật), `render.yaml` (Render truyền env nên **thắng** config — quên là production vẫn chạy số cũ), `backend/.env.example` (mẫu để copy). Đã kiểm `backend/.env` thật: không có dòng `GUEST_*` nào, mặc định mới có tác dụng ngay.
+  - Test phải sửa 2 chỗ trong `test_ocr_routes.py` vì chúng viết cứng "lượt thứ 2 là 429": `test_guest_ocr_limit_blocks_one_past_the_ceiling` và `test_slot_exhaustion_gives_the_global_clock_back` — cả hai giờ lặp theo `Config.GUEST_OCR_LIMIT`. Phần còn lại của suite đã đọc `Config` động nên tự theo.
+  - Đánh đổi đã chấp nhận: một thiết bị tiêu tối đa 3+2+2 = 7 trong 18 lời gọi AI/ngày của server, buổi đông người sẽ chạm `AI_UNAVAILABLE` sớm hơn. **Không** đổi `DAILY_AI_CALL_LIMIT`, **không** đụng `ACCOUNT_*`, không migration, không xoá dữ liệu — máy đã dùng hết 2 tóm tắt hôm trước tự thấy còn 1 lượt.
+  - App Flutter không sửa dòng nào (chỉ in số `remaining` từ server), nên lượt này không chạy lại `flutter analyze`/`flutter test`. `pytest` **327 passed / 1 deselected**; chạy thật `app.py` trên cổng tạm rồi gọi HTTP: `GET /api/v1/config` → `guest: {summary: 3, quiz: 2, ocr: 2}`, `ai_calls_per_day: 18` giữ nguyên; `GET /api/v1/usage` (device-id lạ, chỉ SELECT nên không tốn lượt) → `summary 3/3`, `quiz 2/2`, `ocr 2/2`, `resets_at` đúng nửa đêm +07 hôm sau.
+  - Hệ quả cho việc còn mở: dòng ở đầu Home trên máy thật phải là **"Còn lại hôm nay: 3 lượt tóm tắt · 2 lượt quét ảnh · 2 lượt quiz"**, và DoD GĐ1 trong `PHASES.md` là gửi **4** lượt mới bị 429.
+
+
 ## Thay đổi thiết kế (2026-11-22)
 - **Giới hạn lượt theo vai trò, thay mức 20/20 chung cho mọi chủ thể** (chủ dự án duyệt "gật 2/1/1 và 4/2/2 sửa SPEC 5.5 cho khớp"):
   - Khách `d:<device_id>`: **2** tóm tắt / **1** quiz / **1** OCR mỗi ngày. Tài khoản `u:<user_id>`: **4 / 2 / 2**.
   - Lý do: trần thật của key free tier là **20 lời gọi AI/ngày cho toàn bộ người dùng cộng chung** (đã đo: 429 `generate_content_free_tier_requests, limit: 20`), nên mức 20/chủ thể cũ nghĩa là một người dùng hết hệ thống. Khách thấp hơn vì đổi `X-Device-ID` là reset bộ đếm — lỗ hổng SPEC 1.3 đã thừa nhận.
   - **[TRẠNG THÁI CUỐI 22/11] Đã vào code và đã đồng bộ hết tài liệu.** `Config.DAILY_SUMMARY_LIMIT`/`DAILY_QUIZ_LIMIT` không còn tồn tại; thay bằng `GUEST_SUMMARY_LIMIT`/`GUEST_QUIZ_LIMIT`/`GUEST_OCR_LIMIT` và `ACCOUNT_*` (bảy biến env, mặc định đúng bảng trên). Vai trò suy từ tiền tố `owner_key` trong `limit_for(usage_type, owner)` nên không cần cột role. `docs/SPEC.md` 5.3/5.5, `docs/API.md` (`/usage`, `/config`, ví dụ 201, bảng error_code) và `backend/.env.example` đã viết lại theo — ba mục từng ghi "chờ chủ dự án" ở dòng dưới đều đã duyệt tường minh.
 - **Ba quyết định từng treo — nay đã duyệt và code xong (chủ dự án: "ok tôi đồng ý cả a, b1 (gật), b2, b3" rồi "Bây giờ tôi cho bạn code"):**
-  1. `ALTER` cho `usage_type` nhận thêm `OCR` + `AI`: migration `backend/database/migrations/002_usage_type_ocr_ai.sql` (tự xoá **mọi** CHECK đang có trên `usage_quota` rồi thêm một CHECK mới, vì bảng này từng được dán tay vào Neon nên tên constraint không chắc chắn). **Chưa chạy trên Neon** — chờ chủ dự án duyệt lệnh.
+  1. `ALTER` cho `usage_type` nhận thêm `OCR` + `AI`: migration `backend/database/migrations/002_usage_type_ocr_ai.sql` (tự xoá **mọi** CHECK đang có trên `usage_quota` rồi thêm một CHECK mới, vì bảng này từng được dán tay vào Neon nên tên constraint không chắc chắn). ~~Chưa chạy trên Neon~~ → **đã chạy và đã kiểm trên Neon production ngày 2026-11-22** (xem "Đang ở").
   2. Đồng hồ tổng 18 lời gọi AI/ngày: một dòng duy nhất `owner_key='g:ai'`, `usage_type='AI'` trong chính bảng `usage_quota` (không bảng mới, không bộ đếm RAM). Tiền tố `g:` do hàm nội bộ đặt ra, `owner_key()` không bao giờ sinh ra nó nên không thể đụng người thật. Cạn 18 → tóm tắt vẫn 201 bằng TF-IDF, quiz/OCR 503 với message "tạm ngừng hôm nay".
   3. Luật hoàn lượt TF-IDF: `SPEC` 5.5 đã viết lại thành **matrix hoàn lượt** (5 dòng), và code làm theo — bản `source != "gemini"` lưu thành công thì hoàn đúng một lượt SUMMARY, đồng hồ `g:ai` vẫn giữ vì lời gọi thất bại đã thật sự đốt key.
 - **Yêu cầu mới của chủ dự án trong cùng lượt (đã code):** *"ở đầu giao diện phải có thông báo tới người dùng như còn mấy lần quét ảnh, mấy lần tạo quiz"*. Dòng ở Home giờ là `Còn lại hôm nay: N lượt tóm tắt · N lượt quét ảnh · N lượt quiz`; OCR và tạo quiz xong thì app gọi thêm **một** `GET /usage` (phương án đã bàn: không rải state usage sang provider khác), còn tóm tắt thì vẫn dùng khối `usage` có sẵn trong 201.
@@ -216,7 +241,7 @@ Còn mở, xếp theo thứ tự đáng làm: **(a)** chạy migration + smoke t
   - Thứ tự trong request là **validate → reserve → gọi AI → lưu DB**: validate trước để request sai không đốt lượt; `refund()` chạy trong `except` cho cả lỗi Gemini lẫn lỗi ghi DB, và lỗi hoàn lượt chỉ được log (`logger.error(type(exc).__name__)`, không log nội dung) để không che lỗi gốc.
   - `created_at` trả về lấy từ `RETURNING created_at` của DB rồi `iso_in_vn()`, không dùng `datetime.now()` ở route: thời điểm lưu DB và thời điểm API nói là một.
 - **Quiz cần timeout riêng 30s và temperature 0.7 (GĐ3.2, phát hiện khi smoke thật chứ không phải lúc đầu)**: `GEMINI_TIMEOUT_SECONDS=15` chỉ đúng với tóm tắt. Đo thật 2026-11-10 trên `vi_2500.txt`: 3 câu hết 17,0s, 10 câu hết 28,8s — với 15s thì mọi quiz dài đều chết yểu thành `AI_UNAVAILABLE`. Thêm `GEMINI_QUIZ_TIMEOUT_SECONDS` (default 30, có trong `.env.example`), `generate_quiz` dùng biến này; tóm tắt giữ nguyên 15s. Temperature ban đầu tôi chép 0.3 theo tóm tắt, PROMPTS mục 0 đã quy định ~0.7 cho quiz nên sửa lại ngay trong bước.
-- **Chưa làm (cố ý, để GĐ4):** ký keystore chính thức — APK release hiện ký debug key, cài được nhưng không phải bản phát hành lâu dài; `build.gradle.kts` chưa đọc `key.properties`.
+- **Chưa làm (cố ý, để GĐ4):** ký keystore chính thức — APK release hiện ký debug key, cài được nhưng không phải bản phát hành lâu dài; `build.gradle.kts` chưa đọc `key.properties`. **[SỬ LẠI 2026-12-09]** GĐ4 bị bỏ nhưng việc keystore **không** biến mất theo — nó thuộc mục "Production" của `PHASES.md`, chỉ thành *không bắt buộc* nếu buổi demo chạy bằng `flutter run` cắm cáp.
 
 ## Thay đổi thiết kế (2026-11-09)
 - **Đầu vào tối thiểu: 200 → 400 ký tự**
@@ -329,7 +354,7 @@ Tất cả gọi vào server đang chạy cổng 5000, header `X-Device-ID` (UUI
   ```bash
   cd mobile
   flutter analyze                                                 # No issues found
-  flutter test                                                    # 32 passed (toàn bộ 5 file test)
+  flutter test                                                    # 34 passed (toàn bộ 6 file test)
   flutter test test/history_models_test.dart                      # 4 passed — model lịch sử/chi tiết khớp JSON thật
   flutter test test/quiz_models_test.dart test/quiz_view_test.dart   # 25 passed — model quiz + màn làm bài/kết quả/lịch sử
   ```
@@ -355,6 +380,16 @@ Tất cả gọi vào server đang chạy cổng 5000, header `X-Device-ID` (UUI
   Ra `mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk` (Samsung A14 dùng bản `arm64-v8a`).
   Bản release đặt `usesCleartextTraffic=false` nên `BASE_URL` **bắt buộc là https**; muốn test bằng IP LAN `http://192.168.1.160:5000` thì dùng `flutter run` (debug overlay cho phép cleartext).
   Ký keystore chính thức chưa làm — APK hiện ký debug key, cài được nhưng chưa phải bản phát hành lâu dài.
+- Chạy thẳng bản production bằng `flutter run` (không cần build APK, không cần keystore — cách nhanh nhất để kiểm Render từ máy thật):
+  ```powershell
+  cd G:\TextSummarizerApp\mobile; flutter run -d R58W70JJ0JF --dart-define=BASE_URL=https://<app>.onrender.com
+  ```
+  Không có `--dart-define` thì app vẫn gọi `http://127.0.0.1:5000` qua `adb reverse`, tức đang kiểm server laptop chứ không phải Render.
+- Xem **đồng hồ lời gọi AI toàn cục** trước buổi demo (không tốn lượt, không gọi AI — dán vào SQL editor của Neon dashboard):
+  ```sql
+  SELECT usage_date, count FROM usage_quota WHERE owner_key = 'g:ai' ORDER BY usage_date DESC;
+  ```
+  Còn lại = `DAILY_AI_CALL_LIMIT` (18) trừ `count`. Hết 18 thì cả lớp vẫn tóm tắt được nhưng bằng bản TF-IDF, còn quiz và OCR báo "tạm ngừng hôm nay".
 - Kiểm chứng app tách biệt "hết lượt" và "mất kết nối" (không tốn quota Gemini): chạy stub trả 429 từ `backend/`, rồi build debug trỏ vào stub (debug cho phép http):
   ```bash
   ./.venv/Scripts/python.exe -c "

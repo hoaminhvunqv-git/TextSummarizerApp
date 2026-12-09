@@ -6,7 +6,7 @@
 ## Bước 0 — Chuẩn bị (trước khi code)
 - [ ] Tạo repo Git, **commit đầu tiên chứa `.gitignore`** (`.env`, `*.jks`, `key.properties`, `.venv/`, `build/`, `__pycache__/`).
 - [ ] Lấy Gemini API key; tạo `.env` (không commit) và `.env.example`.
-- [ ] Sinh `ENCRYPTION_KEY` (32 byte base64) và `JWT_SECRET`; **backup `ENCRYPTION_KEY` vào trình quản lý mật khẩu**.
+- [ ] Sinh `ENCRYPTION_KEY` (32 byte base64) và **backup vào trình quản lý mật khẩu**. ~~và `JWT_SECRET`~~ — GĐ4 hoãn nên không cần sinh; biến này server chưa từng đọc.
 - [ ] Chuẩn bị `testdata/` theo SPEC mục 9.
 - [ ] Chuẩn bị `app_icon.png` 1024×1024, font Roboto.
 - [ ] Cài Flutter, Python 3.11+, Android SDK. Có điện thoại Android hoặc emulator.
@@ -49,9 +49,9 @@ Chạy bộ `testdata/`; **kiểm thử OCR tiếng Việt** qua Gemini Vision A
 
 ---
 
-## Giai đoạn 1.5 — Deploy sớm (kéo 2 việc của GĐ4 lên, 2026-11-10)
+## Giai đoạn 1.5 — Deploy sớm (kéo 2 việc deploy ra khỏi GĐ4, 2026-11-10)
 
-Mục tiêu: có APK cài trên máy khác ở mạng khác dùng được **ngay khi GĐ1 xong**, không chờ GĐ2–GĐ4. Không auth, không DB, không quiz.
+Mục tiêu: có APK cài trên máy khác ở mạng khác dùng được **ngay khi GĐ1 xong**, không chờ các giai đoạn sau. Không auth, không DB, không quiz. *(Hai việc này từ 2026-12-09 nằm hẳn ở mục "Production" dưới đây vì GĐ4 bị bỏ, không còn gì để "kéo lên".)*
 
 1. Backend: `ProxyFix` + `Flask-Limiter` khóa theo `X-Device-ID`, thêm `20 per day` cho `POST /summaries`; `gunicorn` vào `requirements.txt` (marker non-Windows); `render.yaml` ở gốc repo.
 2. Flutter: `defaultBaseUrl` lấy từ `--dart-define=BASE_URL`; `usesCleartextTraffic=false` ở `main`, `true` ở `debug`.
@@ -61,9 +61,9 @@ Mục tiêu: có APK cài trên máy khác ở mạng khác dùng được **nga
 ### ✅ DoD Giai đoạn 1.5
 - [ ] `curl https://<app>.onrender.com/health` → 200 từ máy không cùng mạng.
 - [ ] APK release (debug build cũ vẫn chạy `adb reverse`) gọi được API Render, `source=gemini`.
-- [ ] Thiết bị A gửi 21 lượt → lượt 21 trả 429 `QUOTA_EXCEEDED`; thiết bị B vẫn 201.
+- [ ] Thiết bị A gửi **4 lượt tóm tắt** → lượt 4 trả 429 `QUOTA_EXCEEDED`; thiết bị B vẫn 201. *(Mức khách là 3/2/2 từ 2026-12-09, trước đó 2/1/1, ban đầu 20.)*
 - [ ] `pytest` xanh; `git log -p` vẫn không có secret (key chỉ nằm trong Render dashboard).
-- Ghi chú chưa có ở giai đoạn này (đón ở GĐ4 bước 7): ký keystore chính thức; APK release hiện ký bằng debug key, vẫn cài được nhưng **không** dùng để phát hành lâu dài.
+- Ghi chú chưa có ở giai đoạn này (đón ở mục **Production** bước 4): ký keystore chính thức; APK release hiện ký bằng debug key, vẫn cài được nhưng **không** dùng để phát hành lâu dài.
 
 ---
 
@@ -108,26 +108,43 @@ Mục tiêu: có APK cài trên máy khác ở mạng khác dùng được **nga
 
 ---
 
-## Giai đoạn 4 — Tài khoản, OTP, Deploy, APK
+## Giai đoạn 4 — Tài khoản, OTP — **HOÃN VÔ THỜI HẠN (chủ dự án quyết 2026-12-09)**
 
-1. `utils/auth_utils.py`: JWT HS256 7 ngày, decorator xác định chủ thể (JWT ưu tiên, sau đó device).
-2. `services/email_service.py` (Brevo REST API, người gửi đã xác minh), `services/auth_service.py` (bcrypt, OTP bcrypt, `secrets`).
-3. Các endpoint `/auth/*` theo `API.md`: giới hạn OTP (5 lần sai, 60s gửi lại, 5 phút hiệu lực), **lazy cleanup** OTP.
-4. Gộp dữ liệu khách khi `verify-otp`/`login` (SPEC 5.7) trong 1 transaction.
-5. Flutter: AuthView (Đăng ký, nhập OTP, Đăng nhập, Quên mật khẩu), `AuthProvider`, lưu JWT trong secure storage, interceptor tự gắn JWT và xử lý 401, nút Đăng xuất.
-6. Deploy backend lên Render — **đã làm ở GĐ1.5**, phần còn lại là bổ sung biến môi trường `DATABASE_URL` (kiểm tra có `sslmode=require`), `ENCRYPTION_KEY`, `JWT_SECRET`, rồi chạy migrate trên DB Neon thật.
-7. Flutter: `baseUrl` đã lấy từ `--dart-define=BASE_URL` (GĐ1.5). Phần còn lại: ký APK bằng keystore chính thức (`key.properties` **không commit**), xác nhận quyền INTERNET trong manifest, `flutter build apk --release --split-per-abi`.
-8. Kiểm tra `/config` + `min_app_version` (426 khi app cũ).
+Lý do: thời gian có hạn và vấn đề riêng tư của chủ dự án. Sản phẩm bàn giao chạy ở chế độ khách theo `X-Device-ID`. **Việc làm duy nhất của giai đoạn này là docs đổi nhãn** — chưa từng có dòng code auth nào được viết, nên không có gì để xoá. Thiết kế bên dưới giữ nguyên để mở lại sau này nếu cần.
 
-### ✅ DoD Giai đoạn 4
-- [ ] Đăng ký → nhận OTP email → xác thực → vào app; nhập sai 5 lần → khóa, phải xin mã mới; mã sau 5 phút → `OTP_EXPIRED`.
-- [ ] Bảng `otp_codes` không còn bản ghi hết hạn/đã dùng sau khi thực hiện các thao tác OTP mới.
-- [ ] Khách tạo 2 bản tóm tắt → đăng ký/đăng nhập → 2 bản tóm tắt xuất hiện trong tài khoản (`user_id` được cập nhật).
-- [ ] Đăng nhập trên máy thứ 2 → thấy cùng lịch sử; người dùng B không truy cập được dữ liệu người dùng A.
-- [ ] `forgot-password` với email không tồn tại → vẫn 200; reset mật khẩu thành công và đăng nhập được bằng mật khẩu mới.
+1. *(hoãn)* `utils/auth_utils.py`: JWT HS256 7 ngày, decorator xác định chủ thể (JWT ưu tiên, sau đó device).
+2. *(hoãn)* `services/email_service.py` (Brevo REST API, người gửi đã xác minh), `services/auth_service.py` (bcrypt, OTP bcrypt, `secrets`).
+3. *(hoãn)* Các endpoint `/auth/*` theo `API.md`: giới hạn OTP (5 lần sai, 60s gửi lại, 5 phút hiệu lực), **lazy cleanup** OTP.
+4. *(hoãn)* Gộp dữ liệu khách khi `verify-otp`/`login` (SPEC 5.7) trong 1 transaction.
+5. *(hoãn)* Flutter: AuthView (Đăng ký, nhập OTP, Đăng nhập, Quên mật khẩu), `AuthProvider`, lưu JWT trong secure storage, interceptor tự gắn JWT và xử lý 401, nút Đăng xuất.
+
+### DoD Giai đoạn 4 — **không áp dụng cho bản bàn giao**
+- [ ] *(hoãn)* Đăng ký → nhận OTP email → xác thực → vào app; nhập sai 5 lần → khóa, phải xin mã mới; mã sau 5 phút → `OTP_EXPIRED`.
+- [ ] *(hoãn)* Bảng `otp_codes` không còn bản ghi hết hạn/đã dùng sau khi thực hiện các thao tác OTP mới.
+- [ ] *(hoãn)* Khách tạo 2 bản tóm tắt → đăng ký/đăng nhập → 2 bản tóm tắt xuất hiện trong tài khoản (`user_id` được cập nhật).
+- [ ] *(hoãn)* Đăng nhập trên máy thứ 2 → thấy cùng lịch sử; người dùng B không truy cập được dữ liệu người dùng A.
+- [ ] *(hoãn)* `forgot-password` với email không tồn tại → vẫn 200; reset mật khẩu thành công và đăng nhập được bằng mật khẩu mới.
+
+Hai bảng `users`/`otp_codes` vẫn tồn tại trên Neon và **không được drop**: `summaries`, `quiz_sessions`, `quiz_attempts` đang có FK `user_id` tới `users`. Chúng chỉ vĩnh viễn không được ghi.
+
+---
+
+## Production — Deploy & APK (thuộc phạm vi bàn giao, tách ra từ GĐ4 ngày 2026-12-09)
+
+Mục này giữ lại những việc **không phải auth** từng nằm trong GĐ4. Chúng vẫn phải làm, vì thầy yêu cầu project chạy được ngoài máy phát triển.
+
+1. ✅ Deploy backend lên Render — blueprint `render.yaml` đã có ở gốc repo (GĐ1.5). Biến môi trường cần điền trong dashboard: `GEMINI_API_KEY`, `DATABASE_URL` (kiểm tra có `sslmode=require`), `ENCRYPTION_KEY`. ~~`JWT_SECRET`~~ bỏ vì GĐ4 hoãn. Bộ giới hạn lượt (`GUEST_*`, `DAILY_AI_CALL_LIMIT`) đã ghi tường minh trong `render.yaml`, để trống thì `config.py` tự dùng mặc định.
+2. ✅ Chạy migrate trên Neon thật — `001_init.sql` và `002_usage_type_ocr_ai.sql` **đã áp dụng ngày 2026-11-22**, ledger `schema_migrations` kiểm lại đúng hai dòng.
+3. ⬜ `baseUrl` production: đã lấy từ `--dart-define=BASE_URL` (GĐ1.5). Bắt buộc dùng `https://<app>.onrender.com` vì `AndroidManifest.xml` bản release đặt `usesCleartextTraffic="false"` — build thiếu `--dart-define` thì app chết im lặng, không báo lỗi.
+4. ⬜ Ký APK bằng keystore chính thức (`key.properties` **không commit**) — **chỉ khi phát APK cho người khác dùng**. Demo bằng `flutter run` cắm cáp thì bỏ qua, APK debug/install qua cáp vẫn đủ. Xác nhận quyền INTERNET trong manifest: đã có.
+5. ⬜ Kiểm tra `/config` + `min_app_version` (426 khi app cũ).
+6. ✅ Hiện "Đang đánh thức máy chủ, vui lòng chờ..." khi request treo lâu bất thường (SPEC 2.3, 1B bước 2) — code xong 2026-12-09. Mốc là **8s khi máy chủ vừa nguội** (chưa từng có phản hồi, hoặc phản hồi gần nhất cách ≥ 5 phút) và **25s khi server đang ấm**, vì quiz ấm vốn mất 17–29s; bấm máy 8s mù sẽ nói sai trong hầu hết lần dùng.
+
+### ✅ DoD Production
 - [ ] **APK release** cài trên máy thật (không cắm cáp debug) → gọi được API Render; lần đầu có thể chậm (cold start) nhưng app hiển thị "Đang đánh thức máy chủ...".
-- [ ] APK được ký, không chứa secret (Gemini key, JWT secret chỉ ở server).
+- [ ] APK được ký, không chứa secret (Gemini key, JWT secret chỉ ở server). *(Điều kiện "không chứa secret" đã đạt: mọi key đọc từ env phía server, app chỉ chứa URL.)*
 - [ ] Bộ `testdata/` chạy lại toàn bộ trên bản production vẫn đạt.
+- [ ] `curl https://<app>.onrender.com/health` → 200 và `GET /api/v1/config` trả đúng `guest` 3/2/2 + `ai_calls_per_day: 18`.
 
 ---
 
