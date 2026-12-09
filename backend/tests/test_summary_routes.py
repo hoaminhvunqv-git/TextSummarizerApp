@@ -376,7 +376,7 @@ def test_health_exempt_from_rate_limit():
 
 
 def test_daily_summary_limit_is_per_device(client, mock_gemini, store):
-    """Khách bị `usage_quota` chặn ở 2 lượt/ngày (SPEC 5.5), chốt theo X-Device-ID."""
+    """Khách bị `usage_quota` chặn ở trần của `Config.GUEST_SUMMARY_LIMIT` (SPEC 5.5), chốt theo X-Device-ID."""
     text = read_testdata("en_400.txt")
     other_device = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
 

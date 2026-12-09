@@ -37,6 +37,23 @@ services:
         value: "1"
       - key: RATELIMIT_STORAGE_URI
         value: memory://
+      # Bộ giới hạn lượt theo SPEC 5.5. Ghi tường minh để giá trị chạy trên Render là
+      # giá trị nhìn thấy được; để trống thì config.py vẫn dùng đúng mặc định này.
+      # Lưu ý: khai `KEY=` rỗng sẽ làm int("") nổ lúc khởi động, không rơi về mặc định.
+      # Render truyền env nên những dòng này THẮNG mặc định trong config.py — đổi trần
+      # ở config mà quên đây thì production vẫn chạy số cũ. Mức 3/2/2 từ 2026-12-09.
+      - key: GUEST_SUMMARY_LIMIT
+        value: "3"
+      - key: GUEST_QUIZ_LIMIT
+        value: "2"
+      - key: GUEST_OCR_LIMIT
+        value: "2"
+      # 20 lời gọi của key free tier trừ 2 để dành cho retry. Cạn số này: tóm tắt vẫn
+      # ra bản TF-IDF (không trừ lượt), quiz và OCR trả 503 "tạm ngừng hôm nay".
+      - key: DAILY_AI_CALL_LIMIT
+        value: "18"
+      # ACCOUNT_SUMMARY/QUIZ/OCR_LIMIT chỉ áp cho owner_key dạng `u:` — không xảy ra
+      # từ khi GĐ4 hoãn (2026-12-09). Không khai ở đây; mặc định trong config.py.
       # Key bí mật: điền tay trong Render dashboard (sync:false = blueprint không mang giá trị).
       - key: GEMINI_API_KEY
         sync: false
@@ -48,4 +65,5 @@ services:
         sync: false
       - key: ENCRYPTION_KEY
         sync: false
-      # JWT_SECRET chỉ cần từ GĐ4 (tài khoản + OTP); GĐ1-GĐ3 không đọc nó.
+      # GĐ4 (JWT/OTP/email) hoãn vô thời hạn 2026-12-09: JWT_SECRET và BREVO_* KHÔNG
+      # cần tạo trong dashboard. Chưa route nào đọc chúng, thiếu cũng không sao.

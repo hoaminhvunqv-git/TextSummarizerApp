@@ -34,12 +34,14 @@ class Config:
 
     # Security
     ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY", "")
+    # GĐ4 (JWT/OTP) hoãn vô thời hạn 2026-12-09: biến dưới và nhóm BREVO_* bên dưới
+    # không route nào đọc, giữ làm placeholder cho thiết kế để dành.
     JWT_SECRET = os.getenv("JWT_SECRET", "")
 
     # Database
     DATABASE_URL = os.getenv("DATABASE_URL", "")
 
-    # Email (Brevo)
+    # Email (Brevo) — GĐ4 hoãn, chưa có email_service.py
     BREVO_API_KEY = os.getenv("BREVO_API_KEY", "")
     BREVO_SENDER_EMAIL = os.getenv("BREVO_SENDER_EMAIL", "")
     BREVO_SENDER_NAME = os.getenv("BREVO_SENDER_NAME", "TextSummarizer AI")
@@ -50,13 +52,18 @@ class Config:
     MAX_CHARS = 30000
     MAX_FILE_MB = 10
     MAX_CONTENT_LENGTH = MAX_FILE_MB * 1024 * 1024
-    # Trần lời gọi AI toàn cục là 18/ngày cho CẢ KHÁCH lẫn TÀI KHOẢN (SPEC 5.5), nên
-    # các mức dưới đây là trần phía người dùng, không phải năng lực phía server:
-    # tổng 4+2+2 của một tài khoản đã bằng nửa ngân sách key, và key free tier chỉ
-    # có 20 lời gọi/ngày cộng chung mọi tính năng. Khách bị chặn sớm hơn là có chủ đích.
-    GUEST_SUMMARY_LIMIT = int(os.getenv("GUEST_SUMMARY_LIMIT", 2))
-    GUEST_QUIZ_LIMIT = int(os.getenv("GUEST_QUIZ_LIMIT", 1))
-    GUEST_OCR_LIMIT = int(os.getenv("GUEST_OCR_LIMIT", 1))
+    # Trần lời gọi AI toàn cục là 18/ngày cho MỌI chủ thể (SPEC 5.5), nên các mức
+    # dưới đây là trần phía người dùng, không phải năng lực phía server: một khách
+    # dùng hết 3+2+2 = 7 lời gọi là đã tiêu gần nửa ngân sách 18 lời gọi của cả server
+    # trong ngày, và key free tier chỉ có 20 lời gọi/ngày cộng chung mọi tính năng.
+    # Nới từ 2/1/1 ngày 2026-12-09: GĐ4 hoãn nên không còn hạng "tài khoản" để người
+    # dùng vươn tới, giữ trần quá thấp chỉ khiến app trông keo mà không cứu được suất
+    # AI nào (trần thật vẫn là 18).
+    GUEST_SUMMARY_LIMIT = int(os.getenv("GUEST_SUMMARY_LIMIT", 3))
+    GUEST_QUIZ_LIMIT = int(os.getenv("GUEST_QUIZ_LIMIT", 2))
+    GUEST_OCR_LIMIT = int(os.getenv("GUEST_OCR_LIMIT", 2))
+    # Ba trần ACCOUNT_* chỉ dùng được khi có `owner_key` dạng `u:<user_id>`, mà loại
+    # này chỉ sinh ra từ GĐ4 (đã hoãn). Hệ thống đang chạy không bao giờ chạm tới chúng.
     ACCOUNT_SUMMARY_LIMIT = int(os.getenv("ACCOUNT_SUMMARY_LIMIT", 4))
     ACCOUNT_QUIZ_LIMIT = int(os.getenv("ACCOUNT_QUIZ_LIMIT", 2))
     ACCOUNT_OCR_LIMIT = int(os.getenv("ACCOUNT_OCR_LIMIT", 2))

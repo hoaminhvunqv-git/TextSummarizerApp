@@ -245,20 +245,22 @@ class TestOcrEndpoint:
         assert quota.used == {}
         assert quota.ai_used == 0
 
-    def test_guest_ocr_limit_is_one_per_day(self, client, quota):
-        """Khách 1 lượt quét ảnh/ngày (SPEC 5.3, 5.5); thiết bị khác không liên lụy.
+    def test_guest_ocr_limit_blocks_one_past_the_ceiling(self, client, quota):
+        """Trần OCR của khách đến là chặn (SPEC 5.3, 5.5); thiết bị khác không liên lụy.
 
-        Bộ đếm là `usage_quota`, không còn Flask-Limiter `20 per day`: hết lượt là
-        429 `QUOTA_EXCEEDED` ("bạn hết lượt"), khác hẳn 503 "máy chủ tạm ngừng".
+        Số lượt lấy từ `Config.GUEST_OCR_LIMIT` chứ không viết cứng: đổi trần chỉ
+        sửa một chỗ trong config thì test vẫn đo đúng trần thật. Bộ đếm là
+        `usage_quota`, không còn Flask-Limiter `20 per day`: hết lượt là 429
+        `QUOTA_EXCEEDED` ("bạn hết lượt"), khác hẳn 503 "máy chủ tạm ngừng".
         """
         with ocr_ok():
-            first = post_ocr(client)
-            second = post_ocr(client)
+            accepted = [post_ocr(client) for _ in range(Config.GUEST_OCR_LIMIT)]
+            blocked = post_ocr(client)
             other = post_ocr(client, device_id=OTHER_DEVICE)
 
-        assert first.status_code == 200
-        assert second.status_code == 429
-        assert second.get_json()["error_code"] == "QUOTA_EXCEEDED"
+        assert all(r.status_code == 200 for r in accepted)
+        assert blocked.status_code == 429
+        assert blocked.get_json()["error_code"] == "QUOTA_EXCEEDED"
         assert other.status_code == 200
         assert quota.ocr_used(f"d:{OTHER_DEVICE}") == 1
 
@@ -283,14 +285,18 @@ class TestOcrEndpoint:
     def test_slot_exhaustion_gives_the_global_clock_back(self, client, quota):
         """Bị chặn ở lượt cá nhân nghĩa là chưa gọi Gemini => đồng hồ chung được hoàn.
 
-        Không hoàn thì một thiết bị bấm lại liên tục sẽ khóa OCR của cả ngày.
+        Không hoàn thì một thiết bị bấm lại liên tục sẽ khóa OCR của cả ngày. Số lượt
+        lặp theo trần `Config.GUEST_OCR_LIMIT` để đổi trần không phá vỡ nghiệm đúng.
         """
         with ocr_ok():
-            post_ocr(client)
-            post_ocr(client)
+            for _ in range(Config.GUEST_OCR_LIMIT):
+                post_ocr(client)
+            blocked = post_ocr(client)
 
+        assert blocked.status_code == 429
         assert ("refund-ai", quota_service.AI_OWNER, quota_service.USAGE_AI) in quota.calls
-        assert quota.ai_used == 1
+        # Mỗi lượt thành công đốt một suất; lượt bị chặn trả lại suất vừa giữ.
+        assert quota.ai_used == Config.GUEST_OCR_LIMIT
 
     def test_ocr_missing_device_id(self, client):
         """Thiếu X-Device-ID → 400 INVALID_DEVICE_ID."""

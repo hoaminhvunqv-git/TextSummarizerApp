@@ -17,8 +17,9 @@ usage_bp = Blueprint("usage", __name__)
 def get_usage():
     """Lượt còn lại hôm nay của chủ thể: tóm tắt, quiz, quét ảnh (SPEC 5.5).
 
-    Trần hiển thị ở đây là trần *của người gọi* — khách 2/1/1, tài khoản 4/2/2 —
-    nên app không cần biết mình thuộc vai trò nào, cứ in `remaining` là đúng.
+    Trần hiển thị ở đây là trần *của người gọi* — khách 3/2/2 từ 2026-12-09, tài
+    khoản 4/2/2 chỉ còn trên giấy vì GĐ4 hoãn — nên app không cần biết mình thuộc
+    vai trò nào, cứ in `remaining` là đúng.
     """
     owner = quota_service.owner_key(device_id=getattr(g, "device_id", None))
     return success_response(data=quota_service.get_usage(owner))
