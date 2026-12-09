@@ -57,15 +57,15 @@ Một chuỗi văn bản gồm: 1 đoạn tóm tắt duy nhất (không có bull
 | Sinh Device_ID | `uuid` |
 | OCR | Gemini Vision API (gọi qua backend) |
 | Chọn/chụp ảnh | `image_picker` |
-| Chọn file | `file_picker`, `path_provider` |
+| Chọn file | `file_picker` (1 file dùng: `providers/summary_provider.dart`). ~~`path_provider`~~: **không khai báo trong `pubspec.yaml`, không import ở đâu** — bảng này từng ghi nhầm. |
 | State | `provider` |
 | Điều hướng | `Navigator` cơ bản (KHÔNG go_router) |
-| Loading | `shimmer`, `flutter_spinkit` |
-| Icon | `font_awesome_flutter`, `cupertino_icons` |
-| Copy/Chia sẻ | `Clipboard` (có sẵn), `share_plus` |
-| Định dạng ngày | `intl` |
-| App icon (dev) | `flutter_launcher_icons` (trỏ `assets/images/app_icon.png`) |
-| Font | **Roboto** (đóng gói trong `assets/fonts/`). Không dùng Segoe UI. |
+| Loading | `flutter_spinkit` (1 file dùng). ~~`shimmer`~~: **chưa từng được khai báo hay import** — bảng này từng ghi nhầm. |
+| Icon | `Icons` có sẵn của Material (`uses-material-design: true`). ~~`font_awesome_flutter`~~: **không khai báo, không import**. `cupertino_icons` có trong `pubspec.yaml` nhưng **0 file dùng** — để lại vì là mặc định của template, không phải lựa chọn thiết kế. Giá phải trả đã đo: font của nó vẫn bị đóng gói mọi APK (`assets/flutter_assets/packages/cupertino_icons/assets/CupertinoIcons.ttf`, 257.628 byte). |
+| Copy/Chia sẻ | `Clipboard` (có sẵn), `share_plus` (2 file dùng) |
+| Định dạng ngày | `intl` (3 file dùng) |
+| App icon | **Không dùng `flutter_launcher_icons`** (sửa 2026-12-09). Ảnh nguồn `mobile/icons/app_icon.png` 2048×2048 được sinh tay thành 5 `ic_launcher.png` + 5 `ic_launcher_foreground.png` và `res/mipmap-anydpi-v26/ic_launcher.xml` bằng .NET `System.Drawing`, không thêm gói nào. Xem `PHASES.md` mục Production bước 4 và 6. |
+| Font | **Roboto**, 4 kiểu, đóng gói từ `mobile/fonts/` (KHÔNG phải `assets/fonts/`). Không dùng Segoe UI. |
 
 ### 2.2. Backend (Flask)
 | Mục đích | Thư viện |
@@ -115,15 +115,19 @@ TextSummarizerAI/
 │   │   ├── db.py               # connection pool
 │   │   ├── migrate.py          # chạy các file trong migrations/ chưa áp dụng
 │   │   ├── schema.sql          # ảnh chụp schema tổng hợp (tham chiếu)
-│   │   └── migrations/         # 001_init.sql, 002_...
+│   │   └── migrations/         # 001_init.sql, 002_usage_type_ocr_ai.sql — ca hai DA ap dung tren Neon ngay 2026-11-22
 │   └── tests/                  # test_validators.py, test_crypto.py, test_quiz_count.py, ...
 └── mobile/
     ├── pubspec.yaml
-    ├── assets/images/app_icon.png (1024x1024)
-    ├── assets/fonts/Roboto-*.ttf
+    ├── icons/app_icon.png      (2048x2048, ANH NGUON — không đóng gói vào APK; xem PHASES Production buoc 6)
+    ├── fonts/Roboto-*.ttf      (4 kieu, dong goi qua khai bao `fonts:` trong pubspec)
+    ├── android/key.properties  (Ky release — KHONG commit, bi .gitignore chan ca 2 cap)
+    ├── android/app/build.gradle.kts   (doc key.properties; `require` o dau file nen ap cho moi lenh Gradle)
+    ├── android/app/src/main/res/mipmap-*/ic_launcher.png      (5 ban 48/72/96/144/192 px)
+    ├── android/app/src/main/res/mipmap-*/ic_launcher_foreground.png (5 ban 108/162/216/324/432 px)
     └── lib/
         ├── main.dart
-        ├── core/               # api_client.dart, constants.dart, storage_service.dart, theme.dart
+        ├── core/               # api_client.dart, constants.dart, storage_service.dart, theme.dart, wake_hint.dart
         ├── models/             # history_models.dart, quiz_models.dart
         ├── providers/          # summary_provider.dart, history_provider.dart, quiz_provider.dart
         └── views/              # home_view, history_view, summary_detail_view, quiz_view, quiz_result_view
@@ -292,6 +296,9 @@ TextSummarizerAI/
 - **Prompt injection:** tách system instruction và nội dung người dùng; bọc nội dung trong `<document>...</document>` và dặn model coi mọi thứ bên trong là dữ liệu, không phải lệnh (xem `PROMPTS.md`).
 - **Log:** không ghi nội dung văn bản, OTP, mật khẩu, token (xem `CLAUDE.md`).
 - Mật khẩu: bcrypt, tối thiểu 8 ký tự. *(Quy tắc của GĐ4 đã hoãn — hiện hệ thống không có mật khẩu nào để xét.)*
+- **HTTPS — nói cho đúng phạm vi:** chỉ bản release mới buộc (`usesCleartextTraffic="false"` trong `AndroidManifest.xml`), còn bản debug vẫn chạy `http://127.0.0.1:5000` qua `adb reverse`. Đường từ máy học sinh tới Render là HTTPS do Render tự chặn ở cạnh của nó, app không tự kiểm chứng certificate nào cả.
+- **Khoá ký APK (từ 2026-12-09):** `textsummarizer.jks` + mật khẩu nằm ngoài repo (`Documents\AndroidKeystores`), `mobile/android/key.properties` bị `.gitignore` chặn ở cả hai cấp; `git log --all -- '*.jks' 'key.properties'` rỗng. Mất hai thứ đó = không phát hành bản nối tiếp được nữa.
+- **Chưa có, và không định làm ở bản bàn giao:** chặn thiết bị gian lận bằng cách khác (đổi `X-Device-ID` là reset bộ đếm — SPEC 1.3), xác minh con người (captcha), backup tự động của Neon, audit trail, rate limit theo vai trò thật (GĐ4 hoãn).
 
 ### 5.9. Tài khoản, OTP, JWT — **HOÃN VÔ THỜI HẠN (2026-12-09)**
 Mục này còn lại làm tài liệu tham khảo: bảng `users`/`otp_codes` đã tồn tại trên Neon với `user_id` FK từ `summaries`, `quiz_sessions`, `quiz_attempts`, và **không được drop** vì các FK đó. Không có route, service, màn hình hay test nào ở trên thi hành các dòng dưới đây.

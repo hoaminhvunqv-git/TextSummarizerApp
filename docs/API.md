@@ -5,7 +5,7 @@ Base URL: `https://<host>/api/v1`  ·  Content-Type: `application/json` (trừ u
 ## 1. Header chung
 | Header | Bắt buộc | Ý nghĩa |
 |---|---|---|
-| `X-Device-ID` | Có (mọi endpoint nghiệp vụ) | UUID v4 do app tạo, lưu trong `flutter_secure_storage`; từ 2026-11-10 còn là **chìa khóa xác định chủ thể tính lượt** (`d:<device_id>` trong bảng `usage_quota`, khách 2 tóm tắt / 1 quiz / 1 OCR mỗi ngày — SPEC 5.5) |
+| `X-Device-ID` | Có (mọi endpoint nghiệp vụ) | UUID v4 do app tạo, lưu trong `flutter_secure_storage`; từ 2026-11-10 còn là **chìa khóa xác định chủ thể tính lượt** (`d:<device_id>` trong bảng `usage_quota`, khách 3 tóm tắt / 2 quiz / 2 OCR mỗi ngày — mức từ 2026-12-09, trước đó 2/1/1 — SPEC 5.5) |
 | `X-App-Version` | Có | Ví dụ `1.0.0`; thấp hơn `min_app_version` → 426 |
 | `Authorization: Bearer <JWT>` | **Không dùng** | Định danh theo user thuộc GĐ4 (hoãn 2026-12-09). Backend chưa từng đọc header này, app đã bỏ luôn nhánh gắn header |
 
@@ -57,7 +57,7 @@ Request:
 { "text": "<400–30000 ký tự>", "length": "medium" }
 ```
 `length`: `short | medium | long`, mặc định `medium`.
-Giới hạn theo `X-Device-ID`: **3 lượt tóm tắt/ngày cho khách, 4 cho tài khoản** (hết → 429 `QUOTA_EXCEEDED`) và 30 request/phút (→ 429 `RATE_LIMITED`). Trần do bảng `usage_quota` giữ (đặt chỗ nguyên tử, mốc nửa đêm +07, không mất khi restart server); `Flask-Limiter` chỉ còn vai trò 30 request/phút trên route này.
+Giới hạn theo `X-Device-ID`: **3 lượt tóm tắt/ngày** (hết → 429 `QUOTA_EXCEEDED`) và 30 request/phút (→ 429 `RATE_LIMITED`). Trần do bảng `usage_quota` giữ (đặt chỗ nguyên tử, mốc nửa đêm +07, không mất khi restart server); `Flask-Limiter` chỉ còn vai trò 30 request/phút trên route này. *Mức 4 dành cho hạng tài khoản vẫn còn trong `config.py` nhưng **không với tới được**: GĐ4 hoãn nên cả năm chỗ gọi `owner_key()` chỉ truyền `device_id`, không đường nào sinh `owner_key` dạng `u:<user_id>`.*
 Đứng sau trần người dùng còn một **đồng hồ toàn cục 18 lời gọi AI/ngày cho cả server** (`g:ai`): cạn là hết, nhưng `/summaries` **không** báo lỗi — nó tự lùi về bản TF-IDF và **không trừ lượt người dùng** (201, `source: "tfidf"`). `POST /ocr` và tạo quiz không có đường lùi nên trả 503 `AI_UNAVAILABLE`.
 Độ dài bản tóm tắt = tỷ lệ số từ bản gốc (12% / 22% / 35%, kẹp trong 25–120 / 40–260 / 60–450 từ). Mốc `medium` cần bản gốc ≥ 1.000 ký tự, `long` cần ≥ 2.000 ký tự; chưa đạt thì trả `LENGTH_NOT_UNLOCKED`.
 
@@ -101,7 +101,7 @@ Response:
 ```
 Lỗi: `FILE_TOO_LARGE` (413), `FILE_UNSUPPORTED` (sai định dạng), `OCR_NO_TEXT` (không nhận diện được chữ), `QUOTA_EXCEEDED` (429, hết lượt OCR của mình), `AI_UNAVAILABLE` (503, máy chủ AI hết ngân sách), `INVALID_DEVICE_ID` (400).
 
-Ghi chú (từ 2026-11-22): OCR có sổ lượt riêng trong `usage_quota` với `usage_type = 'OCR'` — **khách 2, tài khoản 2 lượt/ngày** (nới từ 1 ngày 2026-12-09), không trừ vào lượt tóm tắt; bộ đếm `Flask-Limiter` "20 per day" từng chặn route này đã gỡ để không có hai sổ cùng ghi nợ. `OCR_NO_TEXT` được **hoàn lượt** vì ảnh không có chữ thì chưa hề tốn công nhận dạng. Khi đồng hồ AI toàn cục 18/ngày cạn, route trả 503 kèm message riêng: *"Công cụ quét ảnh tạm ngừng hôm nay vì máy chủ AI đã hết lượt. Vui lòng thử lại sau nửa đêm."* — khác hẳn 429 "bạn hết lượt" để app không gộp hai chuyện.
+Ghi chú (từ 2026-11-22): OCR có sổ lượt riêng trong `usage_quota` với `usage_type = 'OCR'` — **2 lượt/ngày** (nới từ 1 ngày 2026-12-09), không trừ vào lượt tóm tắt; biến `ACCOUNT_OCR_LIMIT` bằng 2 vẫn nằm trong `config.py` nhưng vô nghĩa trên thực tế vì GĐ4 hoãn nên mọi request chỉ đếm theo `d:<device_id>`. bộ đếm `Flask-Limiter` "20 per day" từng chặn route này đã gỡ để không có hai sổ cùng ghi nợ. `OCR_NO_TEXT` được **hoàn lượt** vì ảnh không có chữ thì chưa hề tốn công nhận dạng. Khi đồng hồ AI toàn cục 18/ngày cạn, route trả 503 kèm message riêng: *"Công cụ quét ảnh tạm ngừng hôm nay vì máy chủ AI đã hết lượt. Vui lòng thử lại sau nửa đêm."* — khác hẳn 429 "bạn hết lượt" để app không gộp hai chuyện.
 
 ### GET `/usage`
 ```json
@@ -238,12 +238,12 @@ Lỗi: `INVALID_CREDENTIALS`, `EMAIL_NOT_VERIFIED`.
 { "success": true, "message": "Xử lý thành công",
   "data": { "min_app_version": "1.0.0",
             "limits": { "min_chars": 400, "max_chars": 30000, "max_file_mb": 10,
-                        "guest":   { "summary": 2, "quiz": 1, "ocr": 1 },
+                        "guest":   { "summary": 3, "quiz": 2, "ocr": 2 },
                         "account": { "summary": 4, "quiz": 2, "ocr": 2 },
                         "ai_calls_per_day": 18 },
             "length_unlock_chars": { "short": 400, "medium": 1000, "long": 2000 } } }
 ```
-Hai khóa phẳng `daily_summary`/`daily_quiz` (mặc định 20 cho mọi chủ thể) đã **bỏ** ngày 2026-11-22 vì chúng không còn là sự thật: trần phụ thuộc vai trò. App không đọc nhóm khóa nào ở đây — số hiển thị luôn lấy từ `GET /usage`, server mới là bên chọn trần theo vai trò; `/config` chỉ để curl/debug kiểm tra cấu hình thật của server.
+Hai khóa phẳng `daily_summary`/`daily_quiz` (mặc định 20 cho mọi chủ thể) đã **bỏ** ngày 2026-11-22 vì chúng không còn là sự thật: trần phụ thuộc vai trò. App không đọc nhóm khóa nào ở đây — số hiển thị luôn lấy từ `GET /usage`, server mới là bên chọn trần theo vai trò; `/config` chỉ để curl/debug kiểm tra cấu hình thật của server. Khối `account` chỉ là cấu hình khai báo: bao lâu GĐ4 còn hoãn thì server không bao giờ chọn trần theo đó, vì `owner_key()` luôn ra `d:<device_id>`.
 
 ### GET `/health`
 `{ "status": "ok" }` (không cần header, không đụng DB nặng).

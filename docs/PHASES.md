@@ -8,7 +8,7 @@
 - [ ] Lấy Gemini API key; tạo `.env` (không commit) và `.env.example`.
 - [ ] Sinh `ENCRYPTION_KEY` (32 byte base64) và **backup vào trình quản lý mật khẩu**. ~~và `JWT_SECRET`~~ — GĐ4 hoãn nên không cần sinh; biến này server chưa từng đọc.
 - [ ] Chuẩn bị `testdata/` theo SPEC mục 9.
-- [ ] Chuẩn bị `app_icon.png` 1024×1024, font Roboto.
+- [x] Chuẩn bị `app_icon.png` và font Roboto — **đã làm, nhưng khác kế hoạch**: ảnh thật là `mobile/icons/app_icon.png` **2048×2048** RGBA (không phải 1024), và từ 2026-12-09 nó **không còn nằm trong `assets/`** vì không màn hình nào đọc nó — nhét vào đó chỉ làm APK nặng thêm 4,6 MB. Ảnh này giờ chỉ là *nguồn* để sinh biểu tượng app (xem Production bước 4). Font Roboto 4 kiểu trong `mobile/fonts/` vẫn đang đóng gói và vẫn được dùng.
 - [ ] Cài Flutter, Python 3.11+, Android SDK. Có điện thoại Android hoặc emulator.
 
 ---
@@ -25,7 +25,7 @@
 7. `pytest`: validate độ dài/NFC; TF-IDF trả đúng số câu và giữ thứ tự.
 
 ### 1B. Flutter
-1. Khung app, theme (Navy `#143C64`, Roboto), `flutter_launcher_icons`.
+1. Khung app, theme (Navy `#143C64`, Roboto), biểu tượng launcher *(kế hoạch ghi `flutter_launcher_icons`; thực tế 2026-12-09 sinh mipmap tay, xem Production bước 6)*.
 2. `core/api_client.dart` (Dio): gắn `X-Device-ID` (uuid lưu secure storage), `X-App-Version`; timeout ≥ 60s; thông báo "Đang đánh thức máy chủ..." sau 8s; xử lý lỗi → SnackBar.
 3. `AndroidManifest.xml`: **thêm quyền INTERNET** và quyền camera; `minSdkVersion` theo yêu cầu image_picker. OCR chạy ở backend (Gemini Vision) nên máy không cần ML Kit.
 4. HomeView 1 tab: Dán chữ / Quét ảnh (OCR qua `POST /api/v1/ocr`, có ô sửa) / Chọn file (extract → ô sửa). Chọn độ dài Ngắn/Vừa/Dài, mốc chưa mở khoá thì xám và hiện "Cần thêm ~N ký tự". Hiển thị kết quả + Copy/Chia sẻ.
@@ -62,8 +62,8 @@ Mục tiêu: có APK cài trên máy khác ở mạng khác dùng được **nga
 - [ ] `curl https://<app>.onrender.com/health` → 200 từ máy không cùng mạng.
 - [ ] APK release (debug build cũ vẫn chạy `adb reverse`) gọi được API Render, `source=gemini`.
 - [ ] Thiết bị A gửi **4 lượt tóm tắt** → lượt 4 trả 429 `QUOTA_EXCEEDED`; thiết bị B vẫn 201. *(Mức khách là 3/2/2 từ 2026-12-09, trước đó 2/1/1, ban đầu 20.)*
-- [ ] `pytest` xanh; `git log -p` vẫn không có secret (key chỉ nằm trong Render dashboard).
-- Ghi chú chưa có ở giai đoạn này (đón ở mục **Production** bước 4): ký keystore chính thức; APK release hiện ký bằng debug key, vẫn cài được nhưng **không** dùng để phát hành lâu dài.
+- [x] `pytest` xanh; `git log -p` vẫn không có secret — **đã kiểm ngày 2026-12-09, không còn là tuyên bố**: `backend/.env` từng được Git theo dõi ở 5 commit nhưng **cả 5 blob đều 0 byte** (`git cat-file -s`), nên chưa giá trị thật nào lọt vào lịch sử; quét toàn bộ commit chỉ khớp đúng ba dòng tài liệu viết chữ `sslmode=require`; `.jks` / `*.keystore` / `key.properties` chưa từng xuất hiện trong `git log --all -- <path>`. Key nằm ở env phía server và trong `Documents\AndroidKeystores` ngoài repo.
+- ~~Ghi chú chưa có ở giai đoạn này (đón ở mục **Production** bước 4): ký keystore chính thức; APK release hiện ký bằng debug key~~ → **đã làm ngày 2026-12-09**: APK release mang keystore chính thức của chủ dự án, `build.gradle.kts` không còn đường nào ký debug key. Chi tiết và tính một chiều ở mục **Production** bước 4.
 
 ---
 
@@ -136,9 +136,16 @@ Mục này giữ lại những việc **không phải auth** từng nằm trong 
 1. ✅ Deploy backend lên Render — blueprint `render.yaml` đã có ở gốc repo (GĐ1.5). Biến môi trường cần điền trong dashboard: `GEMINI_API_KEY`, `DATABASE_URL` (kiểm tra có `sslmode=require`), `ENCRYPTION_KEY`. ~~`JWT_SECRET`~~ bỏ vì GĐ4 hoãn. Bộ giới hạn lượt (`GUEST_*`, `DAILY_AI_CALL_LIMIT`) đã ghi tường minh trong `render.yaml`, để trống thì `config.py` tự dùng mặc định.
 2. ✅ Chạy migrate trên Neon thật — `001_init.sql` và `002_usage_type_ocr_ai.sql` **đã áp dụng ngày 2026-11-22**, ledger `schema_migrations` kiểm lại đúng hai dòng.
 3. ⬜ `baseUrl` production: đã lấy từ `--dart-define=BASE_URL` (GĐ1.5). Bắt buộc dùng `https://<app>.onrender.com` vì `AndroidManifest.xml` bản release đặt `usesCleartextTraffic="false"` — build thiếu `--dart-define` thì app chết im lặng, không báo lỗi.
-4. ⬜ Ký APK bằng keystore chính thức (`key.properties` **không commit**) — **chỉ khi phát APK cho người khác dùng**. Demo bằng `flutter run` cắm cáp thì bỏ qua, APK debug/install qua cáp vẫn đủ. Xác nhận quyền INTERNET trong manifest: đã có.
+4. ✅ **Ký APK bằng keystore chính thức — xong 2026-12-09.** Ba file phải tồn tại, và không file nào trong số chúng được commit: `C:\Users\X\Documents\AndroidKeystores\textsummarizer.jks` (PKCS12, RSA 2048, alias `textsummarizer`, hết hạn sau ~27 năm), `storepass.txt` cạnh nó, và `mobile/android/key.properties` (bị chặn bởi cả `.gitignore` gốc lẫn `mobile/android/.gitignore:12`). `build.gradle.kts` **chết ngay khi thiếu `key.properties`** thay vì âm thầm quay về debug key — chủ ý, vì một bản "release" ký debug key là bản không nâng cấp được về sau.
+   - **Đo được cùng ngày:** `require` nằm ở đầu script nên chạy ở pha cấu hình, tức **mọi** lệnh Gradle đều cần `key.properties` — kể cả `flutter run` debug (`./gradlew help` chết với đúng dòng lỗi đó khi trỏ vào tên file không tồn tại). Máy phát triển này có file nên luồng cắm cáp không đổi; clone sang máy khác thì phải tạo file trước khi chạy bất cứ lệnh nào. Hai hướng xử lý (giữ nguyên, hoặc chỉ bắt buộc khi thật sự build release) chưa chọn.
+   - **Tính một chiều, nói thẳng:** cùng `applicationId` thì Android chỉ nhận bản mới nếu ký đúng khoá cũ. Mất `.jks` hoặc mất mật khẩu = vĩnh viễn không phát hành bản tiếp theo; không có cơ chế nào đặt lại. Vì vậy **bản sao thứ hai của cả hai file** là việc của chủ dự án, agent không giữ hộ và không được phép nhìn mật khẩu.
+   - Hệ quả với máy đã cài bản debug (như `R58W70JJ0JF`): bản release **không cài đè được**, Android báo khác khoá. Gỡ bản cũ thì mất `device_id` — dữ liệu vẫn còn nguyên trên Neon, chỉ mất mã để gọi ra, và app không có màn hình nhập mã cũ.
+   - Kiểm chứng thật: `flutter build apk --release` exit 0; `apksigner verify --print-certs` trên bản release ra `CN=Nguyen Quang Vinh…`, SHA-256 `089eab79…80d4` khớp fingerprint của keystore; bản debug vẫn `CN=Android Debug`.
+   - Cách build để gửi cho người khác: `flutter build apk --release --split-per-abi` → bản `arm64-v8a` **18,3 MB** (bản gộp mọi loại chip trước đây 54,6 MB). Không gửi `app-debug.apk` cho ai: nó mang dấu tạm, về sau đổi dấu thì máy đó phải gỡ và cài lại.
 5. ⬜ Kiểm tra `/config` + `min_app_version` (426 khi app cũ).
-6. ✅ Hiện "Đang đánh thức máy chủ, vui lòng chờ..." khi request treo lâu bất thường (SPEC 2.3, 1B bước 2) — code xong 2026-12-09. Mốc là **8s khi máy chủ vừa nguội** (chưa từng có phản hồi, hoặc phản hồi gần nhất cách ≥ 5 phút) và **25s khi server đang ấm**, vì quiz ấm vốn mất 17–29s; bấm máy 8s mù sẽ nói sai trong hầu hết lần dùng.
+6. ✅ **Sinh biểu tượng app từ ảnh nguồn** — xong 2026-12-09, làm tay bằng .NET `System.Drawing` (không dùng `flutter_launcher_icons`, không cần cài gói nào). **Tên bước gốc ("trên máy thật") chưa đóng hoàn toàn:** icon mới chưa được nhìn bằng mắt trên launcher của `R58W70JJ0JF`, việc đó nằm ở #58 cùng lượt `flutter run` cắm cáp; bằng chứng hiện có là bằng chứng trong APK, không phải bằng chứng mắt thấy. Sinh 5 bản `ic_launcher.png` (48/72/96/144/192 px) cho Android cũ và 5 lớp `ic_launcher_foreground.png` (108/162/216/324/432 px) cho Android 8+; `res/mipmap-anydpi-v26/ic_launcher.xml` ghép lớp tiền cảnh với nền `#032F52` lấy từ chính góc ảnh nguồn. Ảnh nguồn 2048×2048 đã vuông và khối vẽ chiếm ~59% bề ngang nên **không phải cắt gì** — vừa khít vùng an toàn 66dp. Trong APK mới, `aapt2 dump badging` trỏ biểu tượng đúng vào tệp thích ứng này.
+   - Muốn đổi ảnh: thay `mobile/icons/app_icon.png` rồi sinh lại 10 file trên; chỉ chạy `flutter run` cắm cáp là thấy icon mới, **không cần gỡ app** (bản debug vẫn cùng dấu).
+7. ✅ Hiện "Đang đánh thức máy chủ, vui lòng chờ..." khi request treo lâu bất thường (SPEC 2.3, 1B bước 2) — code xong 2026-12-09. Mốc là **8s khi máy chủ vừa nguội** (chưa từng có phản hồi, hoặc phản hồi gần nhất cách ≥ 5 phút) và **25s khi server đang ấm**, vì quiz ấm vốn mất 17–29s; bấm máy 8s mù sẽ nói sai trong hầu hết lần dùng.
 
 ### ✅ DoD Production
 - [ ] **APK release** cài trên máy thật (không cắm cáp debug) → gọi được API Render; lần đầu có thể chậm (cold start) nhưng app hiển thị "Đang đánh thức máy chủ...".

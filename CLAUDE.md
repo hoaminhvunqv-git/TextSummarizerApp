@@ -29,6 +29,7 @@
 
 ## Ngoài phạm vi (không tự làm)
 Dark mode, đa ngôn ngữ giao diện, đăng nhập Google/Facebook, iOS, cache offline, push notification, thanh toán, chia sẻ lịch sử giữa người dùng, refresh token.
+**Tài khoản + OTP + JWT (GĐ4) — hoãn vô thời hạn theo quyết định chủ dự án 2026-12-09:** không tự thêm `auth_routes.py`, không tự cài `bcrypt`/`PyJWT`, không tự dựng màn đăng nhập. Bảng `users`/`otp_codes` trên Neon **không được drop** (FK đang trỏ tới).
 
 ## Lệnh thường dùng
 ```bash
@@ -39,5 +40,9 @@ python app.py                      # dev
 pytest                             # test
 # Mobile
 cd mobile && flutter pub get && flutter run
-flutter build apk --release --split-per-abi
+flutter build apk --release --split-per-abi   # bản arm64-v8a ~18,3 MB, dùng cho Samsung A14
 ```
+
+**Bao giờ cũng dùng `--split-per-abi` khi build để gửi cho người khác**, không gửi `app-debug.apk`: bản đó ký bằng debug keystore tự sinh trên máy phát triển, về sau đổi sang keystore chính thức thì máy đã cài phải gỡ và cài lại (và gỡ là mất `device_id` của máy đó — dữ liệu vẫn còn trên Neon, chỉ mất mã để gọi ra).
+
+Việc ký **áp cho mọi lệnh Gradle của module app, không riêng build release**: `require(...)` nằm ở đầu `mobile/android/app/build.gradle.kts` nên chạy ở pha cấu hình, thiếu `mobile/android/key.properties` (bị `.gitignore` chặn, không commit) là cả `flutter run` debug cũng chết (đã đo bằng `./gradlew help`). Chết ngay chứ không âm thầm ký debug là **chủ ý** — một bản "release" ký debug key là bản không nâng cấp được về sau. Đây là tình trạng hiện tại, chưa phải quyết định cuối — xem `docs/PHASES.md` mục Production bước 4.
