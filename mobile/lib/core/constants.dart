@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 
 class AppConstants {
@@ -22,6 +23,12 @@ class AppConstants {
     'BASE_URL',
     defaultValue: 'http://127.0.0.1:5000',
   );
+
+  // Bản release build mà quên --dart-define thì vẫn mang giá trị mặc định ở trên, và
+  // AndroidManifest chặn http ở bản release: app mở lên bình thường nhưng mọi nút bấm
+  // chết với cùng một dòng "không kết nối được máy chủ". Chặn sớm để lỗi tự nói tên nó.
+  static bool get isBaseUrlUsable =>
+      !kReleaseMode || defaultBaseUrl.startsWith('https://');
 
   // Quy định độ dài văn bản
   static const int minChars = 400;
