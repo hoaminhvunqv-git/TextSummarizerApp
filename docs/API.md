@@ -19,7 +19,7 @@ Base URL: `https://<host>/api/v1`  ·  Content-Type: `application/json` (trừ u
 { "success": false, "error_code": "TEXT_TOO_SHORT", "message": "Văn bản quá ngắn để tóm tắt. Hãy nhập ít nhất 400 ký tự." }
 ```
 Mọi exception không lường trước → `500 INTERNAL_ERROR` (không lộ stack trace).
-App **hiển thị nguyên văn `message`** cho mọi lỗi mà request đi tới được backend (kể cả 4xx/5xx, tức cả 429 hết lượt); thông điệp "chưa thể kết nối tới máy chủ AI" chỉ dùng khi không nhận được response nào.
+App **hiển thị nguyên văn `message`** cho mọi lỗi mà request đi tới được backend (kể cả 4xx/5xx, tức cả 429 hết lượt). Khi không nhận được response nào, app tự nói **"Không thể kết nối tới máy chủ. Vui lòng kiểm tra lại mạng."** — không nói "máy chủ AI", vì thứ đang chết là dịch vụ của chính mình; lời "máy chủ AI tạm ngừng hôm nay" chỉ được phép đến từ `message` 503 của server (từ 2026-12-10, tổng hợp ở `PROGRESS.md`).
 
 ## 3. Danh sách endpoint
 

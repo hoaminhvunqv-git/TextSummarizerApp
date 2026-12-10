@@ -154,7 +154,8 @@ TextSummarizerAI/
   - Đang xử lý: Shimmer/Spinner + "Đang phân tích văn bản...". **Vô hiệu hóa nút gửi** trong lúc xử lý (chống bấm đúp tốn quota).
   - Lỗi: SnackBar màu theo mức độ + icon. Lỗi mạng/timeout có nút **Thử lại**.
   - **Empty state** cho Lịch sử ("Chưa có bản tóm tắt nào").
-  - Hiển thị **số lượt còn lại hôm nay cho cả ba tính năng** (từ `GET /api/v1/usage`): một dòng "còn lại hôm nay: N lượt tóm tắt · N lượt quét ảnh · N lượt quiz". Server đã chọn trần theo vai trò nên app chỉ in số `remaining`, không tự chia khách/tài khoản.
+  - **Bản tóm tắt cũ không bị xoá khi lần bấm sau thất bại** (chốt 2026-12-10, hướng "làm mờ"): thẻ kết quả vẫn in nguyên văn bản chữ người dùng chưa kịp copy, nhưng bọc trong `Opacity(0.55)` và có nhãn phía trên không mờ — "Kết quả của lần tóm tắt trước — lần bấm này chưa thành công." Lý do không xoá: mất chữ đang có là thiệt; lý do bắt buộc có nhãn: một khung chữ nằm im dưới lời lỗi bị đọc thành kết quả của văn bản đang soạn.
+  - **Hiển thị số lượt còn lại hôm nay cho cả ba tính năng** (từ `GET /api/v1/usage`): một dòng "còn lại hôm nay: N lượt tóm tắt · N lượt quét ảnh · N lượt quiz". Server đã chọn trần theo vai trò nên app chỉ in số `remaining`, không tự chia khách/tài khoản. Khi đọc hỏng, dòng đó thành `"Chưa đọc được lượt còn lại hôm nay. Chạm để thử lại."` với icon refresh và **chạm vào gọi lại `GET /usage`** (2026-12-10) — màn Home vẫn không có kéo-để-nạp.
   - Màn kết quả có: **Copy**, **Chia sẻ**, **Tạo Quiz**, **Xóa**. Lịch sử có pull-to-refresh và xóa từng mục (vuốt hoặc menu).
 - ~~**Dòng lưu ý quyền riêng tư** ở màn Home (nội dung được gửi tới dịch vụ AI để xử lý).~~ **Đã bỏ theo yêu cầu ở GĐ1B** — xem mục 1.3 để hiểu hệ quả còn lại.
 - **Màn quiz (từ bước 3.5, GĐ3):**

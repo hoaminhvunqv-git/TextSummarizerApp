@@ -569,15 +569,20 @@ class _HomeViewState extends State<HomeView> {
     final Color color;
     final IconData icon;
 
+    // Đọc hỏng thì dòng chữ phải bấm lại được. Không có đường này thì người dùng
+    // mất mạng lúc mở app chỉ còn cách thoát hẳn rồi vào lại mới thấy lại con số.
+    final bool canRetry = !provider.isReadingUsage &&
+        (summary == null || ocr == null || quiz == null);
+
     if (provider.isReadingUsage) {
       label = 'Đang kiểm tra lượt còn lại hôm nay...';
       color = AppConstants.textSecondaryColor;
       icon = Icons.schedule_rounded;
     } else if (summary == null || ocr == null || quiz == null) {
       // Thiếu một trong ba số là chưa đọc được bản đầy đủ; đoán tiếp sẽ nói dối.
-      label = 'Chưa đọc được lượt còn lại hôm nay.';
+      label = 'Chưa đọc được lượt còn lại hôm nay. Chạm để thử lại.';
       color = AppConstants.textSecondaryColor;
-      icon = Icons.info_outline_rounded;
+      icon = Icons.refresh_rounded;
     } else if (summary <= 0 && ocr <= 0 && quiz <= 0) {
       label = 'Hôm nay bạn đã dùng hết lượt. Lượt mới bắt đầu sau nửa đêm.';
       color = AppConstants.errorColor;
@@ -590,26 +595,38 @@ class _HomeViewState extends State<HomeView> {
       icon = Icons.schedule_rounded;
     }
 
-    return Padding(
-      padding: const EdgeInsets.only(top: 10, bottom: 6),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: 15, color: color),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: color,
-              ),
+    final line = Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(icon, size: 15, color: color),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: color,
             ),
           ),
-        ],
-      ),
+        ),
+      ],
+    );
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 10, bottom: 6),
+      child: canRetry
+          ? InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => provider.loadUsage(),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 12, vertical: 16),
+                child: line,
+              ),
+            )
+          : line,
     );
   }
 
@@ -618,8 +635,9 @@ class _HomeViewState extends State<HomeView> {
     final result = provider.summaryResult!;
     final title = result['title'] ?? 'Bản tóm tắt';
     final summary = result['summary'] ?? '';
+    final bool isStale = provider.resultIsStale;
 
-    return Card(
+    final Widget card = Card(
       elevation: 2,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
@@ -679,6 +697,42 @@ class _HomeViewState extends State<HomeView> {
             if (result['source'] == 'tfidf') _buildTfidfNote(),
           ],
         ),
+      ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Nhãn phải nằm ngoài lớp mờ và không mờ theo: nó là thứ giải thích vì sao
+        // cả khung bên dưới bị xám đi.
+        if (isStale) _buildStaleResultNote(),
+        Opacity(opacity: isStale ? 0.55 : 1.0, child: card),
+      ],
+    );
+  }
+
+  /// Lời giải thích khi khung kết quả còn hiện dù lần bấm vừa rồi thất bại.
+  /// Không xoá bản cũ vì người dùng có thể đang định copy nó; chỉ nói rõ nó thuộc
+  /// về lần trước để không ai tưởng đây là tóm tắt của văn bản đang soạn.
+  Widget _buildStaleResultNote() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 16, left: 4, bottom: 6),
+      child: Row(
+        children: [
+          Icon(Icons.history_rounded, size: 15, color: Colors.grey.shade600),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              'Kết quả của lần tóm tắt trước — lần bấm này chưa thành công.',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontStyle: FontStyle.italic,
+                fontWeight: FontWeight.w600,
+                color: Colors.grey.shade600,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

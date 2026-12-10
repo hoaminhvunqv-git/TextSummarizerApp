@@ -11,8 +11,6 @@ import '../core/wake_hint.dart';
 class SummaryProvider extends ChangeNotifier {
   static const String _offlineMessage =
       'Không thể kết nối tới máy chủ. Vui lòng kiểm tra lại mạng.';
-  static const String _aiOfflineMessage =
-      'Chưa thể kết nối tới máy chủ AI. Vui lòng kiểm tra lại mạng.';
   static const String _formatMessage =
       'Máy chủ trả về dữ liệu không đúng định dạng.';
 
@@ -25,6 +23,7 @@ class SummaryProvider extends ChangeNotifier {
   String? _errorMessage;
   Map<String, dynamic>? _summaryResult;
   Map<String, dynamic>? _usage; // {summary_remaining, quiz_remaining, ocr_remaining}
+  bool _resultIsStale = false;
   late final WakeHint _wake = WakeHint(_apiClient, notifyListeners);
 
   String get selectedLength => _selectedLength;
@@ -38,7 +37,15 @@ class SummaryProvider extends ChangeNotifier {
   /// "đọc không được" thay vì đoán qua giá trị null.
   bool get isReadingUsage => _isReadingUsage;
   String? get errorMessage => _errorMessage;
+
+  /// Bản tóm tắt của lần **gần nhất thành công** — vẫn còn giá trị đọc dù lần bấm
+  /// sau đó thất bại, nên màn Home không xoá mất bản chữ người dùng chưa kịp copy.
   Map<String, dynamic>? get summaryResult => _summaryResult;
+
+  /// `true` khi [summaryResult] đến từ một lần bấm trước còn lần bấm này thất bại.
+  /// Giữ lại là có chủ đích nên phải dán nhãn: không nhãn thì khung chữ nằm im dưới
+  /// lời lỗi bị đọc thành kết quả mới, tức app nói dối về văn bản đang soạn.
+  bool get resultIsStale => _resultIsStale;
 
   /// Số lượt còn lại hôm nay; `null` = chưa có con số đáng tin.
   /// JSON số sang Dart có thể là `int` hoặc `double` nên ép qua `num`, không `as int`.
@@ -110,6 +117,7 @@ class SummaryProvider extends ChangeNotifier {
     textController.clear();
     _errorMessage = null;
     _summaryResult = null;
+    _resultIsStale = false;
     notifyListeners();
   }
 
@@ -132,7 +140,11 @@ class SummaryProvider extends ChangeNotifier {
       );
 
       if (result == null || result.files.isEmpty) {
-        return; // User cancelled
+        // Huỷ hộp chọn tệp không phải là một request mới nên không có gì xoá hộ
+        // `_errorMessage`: lời của lần lỗi trước vẫn treo ở đó và màn Home in lại
+        // nguyên SnackBar đó, thành ra bấm "Chọn tệp" rồi Esc cũng bị báo lỗi.
+        _errorMessage = null;
+        return;
       }
 
       final file = result.files.first;
@@ -198,7 +210,8 @@ class SummaryProvider extends ChangeNotifier {
       final XFile? image = await picker.pickImage(source: source);
 
       if (image == null) {
-        return; // User cancelled
+        _errorMessage = null; // như "Chọn tệp": huỷ không được kế thừa lời lỗi cũ
+        return;
       }
 
       _isLoading = true;
@@ -352,9 +365,12 @@ class SummaryProvider extends ChangeNotifier {
     } on DioException catch (e) {
       // Request tới được backend: server đã giải thích bằng tiếng Việt, dùng lại lời đó
       // (hết lượt, văn bản quá ngắn, mốc chưa mở khoá, buộc cập nhật app...).
+      // Còn khi không tới được server thì phải nói "máy chủ", không nói "máy chủ AI":
+      // thứ đang chết là dịch vụ của chính mình, đổ cho AI sẽ khiến người dùng chờ
+      // nhầm chỗ — 503 "máy chủ AI tạm ngừng" là message riêng do server gửi.
       _errorMessage = _errorOf(
         e,
-        offline: _aiOfflineMessage,
+        offline: _offlineMessage,
         fallback: 'Không thể tóm tắt văn bản.',
       );
     } catch (e) {
@@ -362,6 +378,7 @@ class SummaryProvider extends ChangeNotifier {
     } finally {
       _wake.stop();
       _isLoading = false;
+      _resultIsStale = _errorMessage != null && _summaryResult != null;
       notifyListeners();
     }
   }

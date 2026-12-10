@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,9 +13,10 @@ import 'package:provider/provider.dart';
 /// Adapter giả: ApiClient là singleton nên test thay `httpClientAdapter` thay vì
 /// tạo Dio riêng. Mọi request đi qua đây, không chạm mạng thật.
 class _StubAdapter implements HttpClientAdapter {
-  _StubAdapter(this.payloadFor);
+  _StubAdapter(this.payloadFor, {this.statusFor});
 
   final Map<String, dynamic> Function(String path) payloadFor;
+  final int? Function(String path)? statusFor;
 
   @override
   Future<ResponseBody> fetch(
@@ -22,15 +24,47 @@ class _StubAdapter implements HttpClientAdapter {
     Stream<List<int>>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    final status = statusFor?.call(options.uri.path) ?? 200;
     return ResponseBody.fromString(
       jsonEncode(payloadFor(options.uri.path)),
-      200,
+      status,
       headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
     );
   }
 
   @override
   void close({bool force = false}) {}
+}
+
+/// FilePicker giả: chỉ buộc phải cài `pickFiles`, còn lại kế thừa thân có sẵn.
+/// Đăng ký qua static `FilePicker.platform` để test không dính tên kênh và codec
+/// nội bộ của plugin (codec đổi theo nền tảng chạy test nên giả kênh sẽ hỏng trên
+/// máy khác).
+class _StubFilePicker extends FilePicker {
+  _StubFilePicker(this.reply);
+
+  /// `null` = người dùng đóng hộp chọn tệp mà không chọn gì.
+  List<Map<String, dynamic>>? reply;
+
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = true,
+    int compressionQuality = 30,
+    bool allowMultiple = false,
+    bool withData = false,
+    bool withReadStream = false,
+    bool lockParentWindow = false,
+    bool readSequential = false,
+  }) async {
+    final rows = reply;
+    if (rows == null) return null;
+    return FilePickerResult([for (final row in rows) PlatformFile.fromMap(row)]);
+  }
 }
 
 Map<String, dynamic> usagePayload({
@@ -143,4 +177,105 @@ void main() {
 
     expect(find.textContaining('chế độ rút gọn của máy chủ'), findsNothing);
   });
+
+  testWidgets('lần bấm fail giữ bản cũ nhưng làm mờ và dán nhãn', (tester) async {
+    bool refuseNextSummarize = false;
+    ApiClient().dio.httpClientAdapter = _StubAdapter(
+      (path) {
+        if (path.endsWith('/usage')) {
+          return usagePayload(summaryRemaining: 2, quizRemaining: 1, ocrRemaining: 1);
+        }
+        if (path.endsWith('/summaries') && refuseNextSummarize) {
+          return {
+            'success': false,
+            'error': 'QUOTA_EXCEEDED',
+            'message': 'Bạn đã dùng hết quota trong ngày. Vui lòng quay lại vào ngày mai.',
+          };
+        }
+        return summaryPayload('gemini');
+      },
+      statusFor: (path) =>
+          (path.endsWith('/summaries') && refuseNextSummarize) ? 429 : 200,
+    );
+
+    final provider = await pumpHome(tester);
+    provider.textController.text = 'a' * 450;
+    await tester.pump();
+    await tester.ensureVisible(find.text('Tóm tắt văn bản'));
+    await tester.tap(find.text('Tóm tắt văn bản'));
+    await settle(tester);
+
+    // Bản vừa ra thì in nguyên màu, không có nhãn.
+    expect(find.text('Nội dung bản tóm tắt.'), findsOneWidget);
+    expect(find.textContaining('Kết quả của lần tóm tắt trước'), findsNothing);
+    expect(_dimmedCard(tester), findsNothing);
+
+    // SnackBar thành công còn treo thì SnackBar lỗi mới bị xếp hàng sau, nên phải
+    // chờ nó tắt trước khi bấm tiếp — không là test không bao giờ thấy lời lỗi.
+    await tester.pump(const Duration(seconds: 3));
+
+    refuseNextSummarize = true;
+    await tester.ensureVisible(find.text('Tóm tắt văn bản'));
+    await tester.tap(find.text('Tóm tắt văn bản'));
+    await settle(tester);
+
+    // 429 là "hết lượt của bạn", không phải "máy chủ AI ngừng": lời server phải nguyên văn.
+    expect(find.textContaining('hết quota trong ngày'), findsOneWidget);
+    expect(find.textContaining('Kết quả của lần tóm tắt trước'), findsOneWidget);
+    expect(_dimmedCard(tester), findsOneWidget);
+    // Nhưng bản chữ cũ vẫn còn đó để người dùng copy nốt.
+    expect(find.text('Nội dung bản tóm tắt.'), findsOneWidget);
+    expect(provider.resultIsStale, isTrue);
+  });
+
+  testWidgets('dòng lượt đọc hỏng thì chạm để xin lại được', (tester) async {
+    bool usageBroken = true;
+    ApiClient().dio.httpClientAdapter = _StubAdapter(
+      (path) => usagePayload(summaryRemaining: 3, quizRemaining: 2, ocrRemaining: 2),
+      statusFor: (path) => (usageBroken && path.endsWith('/usage')) ? 500 : 200,
+    );
+
+    await pumpHome(tester);
+    await settle(tester);
+
+    final retryLine = find.text(
+      'Chưa đọc được lượt còn lại hôm nay. Chạm để thử lại.',
+    );
+    expect(retryLine, findsOneWidget);
+
+    usageBroken = false;
+    await tester.ensureVisible(retryLine);
+    await tester.tap(retryLine);
+    await settle(tester);
+
+    expect(
+      find.text('Còn lại hôm nay: 3 lượt tóm tắt · 2 lượt quét ảnh · 2 lượt quiz'),
+      findsOneWidget,
+    );
+  });
+
+  test('huỷ hộp chọn tệp không được kế thừa lời lỗi của lần trước', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final picker = _StubFilePicker([
+      {'name': 'anh.jpg', 'path': '/tmp/anh.jpg', 'size': 120},
+    ]);
+    FilePicker.platform = picker;
+
+    final provider = SummaryProvider();
+    addTearDown(provider.dispose);
+
+    await provider.extractFile();
+    expect(provider.errorMessage, 'Chỉ hỗ trợ file .txt, .docx, .pdf');
+
+    // Người dùng mở lại hộp chọn tệp rồi bấm Esc — không có request nào xảy ra.
+    picker.reply = null;
+    await provider.extractFile();
+    expect(provider.errorMessage, isNull);
+  });
 }
+
+/// Khung kết quả bị làm mờ = một `Opacity` nhạt hơn 1 bọc trực tiếp lấy `Card`.
+Finder _dimmedCard(WidgetTester tester) => find.byWidgetPredicate(
+      (widget) =>
+          widget is Opacity && widget.opacity < 1.0 && widget.child is Card,
+    );
