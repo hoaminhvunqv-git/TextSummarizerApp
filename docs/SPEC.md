@@ -70,8 +70,8 @@ Một chuỗi văn bản gồm: 1 đoạn tóm tắt duy nhất (không có bull
 ### 2.2. Backend (Flask)
 | Mục đích | Thư viện |
 |---|---|
-| Web | `Flask`, `Flask-Cors` (app mobile không cần CORS; chỉ bật nếu test web), `Flask-Limiter` |
-| Chạy production | `gunicorn` (`--workers 1 --threads 4`, để Limiter lưu RAM vẫn đúng) |
+| Web | `Flask`, `Flask-Cors` (**từ 2026-12-10 siết về `http://localhost:5000` + `http://127.0.0.1:5000`** — app mobile không cần CORS, mở cho mọi nguồn chỉ tổ có thêm một mục để thầy hỏi), `Flask-Limiter` |
+| Chạy production | `gunicorn` (`--workers 1 --threads 8`; workers=1 để Limiter lưu RAM vẫn đúng, threads nâng từ 4 ngày 2026-12-10 vì mỗi request chờ Gemini 17–30s. Bất biến: `--threads` ≤ `POOL_MAX_CONN` = 8 trong `database/db.py`) |
 | DB | **`psycopg2-binary`** + SQL thuần, `ThreadedConnectionPool`. Migration = file SQL đánh số + `database/migrate.py` |
 | AI | `google-genai` (Gemini), `scikit-learn` (TF-IDF fallback) |
 | Mã hóa | `cryptography` (**AES-256-GCM**) — **đã cài và đang dùng**. ~~`bcrypt`, `PyJWT`~~: **không có trong `requirements.txt` và sẽ không thêm**, vì hai thư viện đó chỉ phục vụ GĐ4 (đã hoãn) |
@@ -103,7 +103,8 @@ TextSummarizerAI/
 │   ├── config.py               # env đang dùng: DATABASE_URL, GEMINI_API_KEY, GEMINI_MODEL, ENCRYPTION_KEY, 7 biến lượt (SPEC 5.5). JWT_SECRET/BREVO_* chỉ còn là placeholder của GĐ4 đã hoãn — server không đọc chúng ở bất kỳ route nào
 │   ├── .env                    # KHÔNG commit
 │   ├── .env.example            # commit, chỉ có tên biến
-│   ├── requirements.txt
+│   ├── requirements.txt        # KHOÁ == theo bản đã kiểm (2026-12-10), chỉ phần production cần
+│   ├── requirements-dev.txt    # pytest nằm ở đây; build của Render không đọc file này
 │   ├── routes/                 # ĐANG CHẠY: system_routes.py, summary_routes.py, file_routes.py, ocr_routes.py,
 │   │                           # usage_routes.py, quiz_routes.py.  *(auth_routes.py — GĐ4 hoãn, chưa tồn tại)*
 │   ├── services/               # ĐANG CHẠY: gemini_service.py, tfidf_service.py, ocr_service.py, file_service.py,

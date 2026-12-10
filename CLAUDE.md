@@ -35,13 +35,19 @@ Dark mode, đa ngôn ngữ giao diện, đăng nhập Google/Facebook, iOS, cach
 ```bash
 # Backend
 cd backend && python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt  # = requirements.txt (bản production, khoá ==) + pytest
 python app.py                      # dev
 pytest                             # test
 # Mobile
 cd mobile && flutter pub get && flutter run
 flutter build apk --release --split-per-abi   # bản arm64-v8a ~18,3 MB, dùng cho Samsung A14
 ```
+
+**Bản để gửi cho người khác bắt buộc kèm `--dart-define`:**
+```bash
+flutter build apk --release --split-per-abi --dart-define=BASE_URL=https://<app>.onrender.com
+```
+Thiếu cờ này thì từ 2026-12-10 app mở lên hiện thẳng màn hình "Bản cài đặt này chưa được trỏ vào máy chủ" thay vì chạy rồi báo mất kết nối (`AppConstants.isBaseUrlUsable`, chặn ngay trong `main.dart`). Bản debug `flutter run` dùng `http://127.0.0.1:5000` qua `adb reverse` và **không bị chặn**.
 
 **Bao giờ cũng dùng `--split-per-abi` khi build để gửi cho người khác**, không gửi `app-debug.apk`: bản đó ký bằng debug keystore tự sinh trên máy phát triển, về sau đổi sang keystore chính thức thì máy đã cài phải gỡ và cài lại (và gỡ là mất `device_id` của máy đó — dữ liệu vẫn còn trên Neon, chỉ mất mã để gọi ra).
 
