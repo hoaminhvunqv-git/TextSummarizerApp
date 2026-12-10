@@ -69,3 +69,13 @@ def test_not_found_endpoint(client):
     assert data["success"] is False
     assert data["error_code"] == ErrorCode.NOT_FOUND
     assert "Không tìm thấy dữ liệu" in data["message"]
+
+
+def test_wrong_method_is_not_reported_as_a_server_fault(client):
+    """405 là lỗi của người gọi. Gắn INTERNAL_ERROR thì app đổ tại server, và
+    `err.description` của werkzeug là chuỗi tiếng Anh — để lọt thì user đọc không hiểu."""
+    response = client.post("/api/v1/usage")
+    data = response.get_json()
+    assert response.status_code == 405
+    assert data["error_code"] == ErrorCode.VALIDATION_ERROR
+    assert "not allowed" not in data["message"].lower()

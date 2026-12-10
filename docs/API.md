@@ -260,7 +260,7 @@ Hai khóa phẳng `daily_summary`/`daily_quiz` (mặc định 20 cho mọi chủ
 | `FILE_UNSUPPORTED` | 400 | Chỉ hỗ trợ file .txt, .docx, .pdf. |
 | `FILE_EMPTY` | 400 | File không có nội dung văn bản. |
 | `PDF_SCANNED` | 400 | Không thể đọc văn bản từ file này. Hãy dùng tính năng Quét ảnh OCR. |
-| `VALIDATION_ERROR` | 400 | Dữ liệu gửi lên không hợp lệ. |
+| `VALIDATION_ERROR` | 400 | Dữ liệu gửi lên không hợp lệ. **Hai nhánh mới 2026-12-10:** `text`/`length` không phải chuỗi ở `POST /summaries` (trước đây nổ 500), và mọi `HTTPException` 4xx chưa có mã riêng — 405 sai phương thức, 415 sai kiểu nội dung (trước đây mang `INTERNAL_ERROR` + mô tả tiếng Anh của werkzeug). |
 | `INVALID_DEVICE_ID` | 400 | Thiết bị không hợp lệ. Hãy khởi động lại ứng dụng. |
 | `UNAUTHORIZED` | 401 | Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại. |
 | `INVALID_CREDENTIALS` | 401 | Email hoặc mật khẩu không đúng. |

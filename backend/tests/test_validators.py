@@ -238,3 +238,28 @@ def test_genuinely_old_app_versions_still_get_426(version):
     with pytest.raises(AppError) as excinfo:
         validate_app_version(version)
     assert excinfo.value.status_code == 426
+
+
+@pytest.mark.parametrize("bad_text", [123, 12.5, ["a"] * 600, {"text": "x" * 500}, True])
+def test_non_string_text_is_a_client_error_not_a_server_crash(bad_text):
+    """`normalize_text` gọi `.strip()` nên payload kiểu số nổ AttributeError và rơi ra
+    500 — server nhận lỗi về mình thay vì chỉ ra dữ liệu sai."""
+    with pytest.raises(AppError) as excinfo:
+        validate_summary_input(bad_text, "medium")
+    assert excinfo.value.error_code == ErrorCode.VALIDATION_ERROR
+    assert excinfo.value.status_code == 400
+
+
+@pytest.mark.parametrize("bad_length", [5, ["medium"], True])
+def test_non_string_length_is_a_client_error_not_a_server_crash(bad_length):
+    with pytest.raises(AppError) as excinfo:
+        validate_summary_input("a" * 500, bad_length)
+    assert excinfo.value.error_code == ErrorCode.VALIDATION_ERROR
+    assert excinfo.value.status_code == 400
+
+
+def test_null_text_still_reports_the_short_text_message():
+    """`text: null` phải giữ nguyên lỗi cũ — app dựa vào dòng này để nói 'quá ngắn'."""
+    with pytest.raises(AppError) as excinfo:
+        validate_summary_input(None, "medium")
+    assert excinfo.value.error_code == ErrorCode.TEXT_TOO_SHORT

@@ -128,10 +128,19 @@ def create_app(config_class=Config) -> Flask:
                 message="Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.",
                 status_code=429,
             )
-        # Các mã HTTP khác
+        # Các mã HTTP khác. Hai lý do không được rơi vào nhánh cũ:
+        # 4xx (405 sai phương thức, 415 sai kiểu nội dung, 404 ở route lạ) là lỗi của người
+        # gọi nên mạo danh INTERNAL_ERROR là tự đổ lỗi cho server; còn `err.description` là
+        # chuỗi tiếng Anh của werkzeug, nhét vào đây thì app Việt hiện nguyên văn cho user.
+        if status_code >= 500:
+            return error_response(
+                error_code=ErrorCode.INTERNAL_ERROR,
+                message=ERROR_DEFINITIONS[ErrorCode.INTERNAL_ERROR][1],
+                status_code=status_code,
+            )
         return error_response(
-            error_code=ErrorCode.VALIDATION_ERROR if status_code == 400 else ErrorCode.INTERNAL_ERROR,
-            message=err.description or "Yêu cầu không hợp lệ.",
+            error_code=ErrorCode.VALIDATION_ERROR,
+            message="Yêu cầu không hợp lệ với đường dẫn này.",
             status_code=status_code,
         )
 

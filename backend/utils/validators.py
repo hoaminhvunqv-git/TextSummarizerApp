@@ -42,6 +42,14 @@ def validate_summary_input(text: Optional[str], length: Optional[str] = "medium"
     if text is None:
         raise AppError(ErrorCode.TEXT_TOO_SHORT)
 
+    # `normalize_text` gọi `.strip()` nên một payload kiểu số (`{"text": 123}`) sẽ nổ
+    # AttributeError và rơi ra 500, tức server nhận lỗi về mình thay vì chỉ ra dữ liệu sai.
+    if not isinstance(text, str):
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            message="Trường `text` phải là chuỗi ký tự.",
+        )
+
     normalized_text = normalize_text(text)
     char_count = len(normalized_text)
 
@@ -52,6 +60,11 @@ def validate_summary_input(text: Optional[str], length: Optional[str] = "medium"
         raise AppError(ErrorCode.TEXT_TOO_LONG)
 
     # Validate tham số length
+    if length is not None and not isinstance(length, str):
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            message="Tham số độ dài không hợp lệ (chỉ chấp nhận: short, medium, long).",
+        )
     selected_length = (length or "medium").strip().lower()
     if selected_length not in VALID_SUMMARY_LENGTHS:
         raise AppError(
