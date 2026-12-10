@@ -1,13 +1,16 @@
 import io
 from pathlib import Path
+from typing import List
 
 from docx import Document
 from pypdf import PdfReader
 
 try:
+    from backend.config import Config
     from backend.utils.errors import AppError, ErrorCode
     from backend.utils.text_utils import normalize_text
 except ImportError:
+    from config import Config
     from utils.errors import AppError, ErrorCode
     from utils.text_utils import normalize_text
 
@@ -44,7 +47,19 @@ def _extract_docx(content: bytes) -> str:
 def _extract_pdf(content: bytes) -> str:
     try:
         reader = PdfReader(io.BytesIO(content))
-        text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        parts: List[str] = []
+        seen = 0
+        for page in reader.pages:
+            chunk = page.extract_text() or ""
+            parts.append(chunk)
+            seen += len(chunk) + 1
+            # `file_routes` sẽ từ chối cả file ngay khi tổng số ký tự vượt trần, nên
+            # duyệt nốt vài trăm trang chỉ để có con số chắc chắn là đốt CPU của tiến
+            # trình duy nhất (SPEC 2.2: gunicorn --workers 1). Dừng ở đây trả về một
+            # văn bản vẫn dài hơn trần -> cùng kết quả TEXT_TOO_LONG.
+            if seen > Config.MAX_CHARS:
+                break
+        text = "\n".join(parts)
     except Exception:
         raise AppError(ErrorCode.PDF_SCANNED)
     if not normalize_text(text):

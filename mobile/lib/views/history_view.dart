@@ -136,7 +136,7 @@ class _HistoryViewState extends State<HistoryView> {
           final item = provider.items[index];
           return _HistoryTile(
             item: item,
-            formattedDate: _dateFormat.format(item.createdAt),
+            formattedDate: item.createdAt == null ? '—' : _dateFormat.format(item.createdAt!),
             onTap: () => _openDetail(item),
             onDelete: () => _confirmDelete(item),
           );

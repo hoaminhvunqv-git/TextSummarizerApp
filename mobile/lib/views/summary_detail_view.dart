@@ -244,7 +244,7 @@ class _SummaryDetailViewState extends State<SummaryDetailView> {
               _MetaChip(label: detail.source),
               _MetaChip(label: '${detail.originalLength} ký tự gốc'),
               Text(
-                _dateFormat.format(detail.createdAt),
+                detail.createdAt == null ? '—' : _dateFormat.format(detail.createdAt!),
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
               ),
             ],
@@ -485,7 +485,7 @@ class _QuizCard extends StatelessWidget {
                     style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
                   ),
                   subtitle: Text(
-                    dateFormat.format(quiz.createdAt),
+                    quiz.createdAt == null ? '—' : dateFormat.format(quiz.createdAt!),
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded, color: AppConstants.secondaryColor),

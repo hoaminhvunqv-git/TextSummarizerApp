@@ -52,7 +52,7 @@ void main() {
 
     test('created_at +07:00 giữ đúng thời điểm tuyệt đối', () {
       expect(
-        Quiz.fromJson(quizPayload).createdAt.toUtc(),
+        Quiz.fromJson(quizPayload).createdAt?.toUtc(),
         DateTime.utc(2026, 11, 10, 13, 55, 36),
       );
     });
@@ -104,7 +104,16 @@ void main() {
 
       expect(item.id, 4);
       expect(item.questionCount, 9);
-      expect(item.createdAt.toUtc(), DateTime.utc(2026, 11, 10, 13, 55, 36));
+      expect(item.createdAt?.toUtc(), DateTime.utc(2026, 11, 10, 13, 55, 36));
+    });
+
+    test('created_at sai kiểu trả null thay vì ném FormatException', () {
+      final item = QuizListItem.fromJson(const <String, dynamic>{
+        'id': 4,
+        'created_at': 12345,
+      });
+
+      expect(item.createdAt, isNull);
     });
   });
 
@@ -139,7 +148,7 @@ void main() {
       expect(result.correctCount, 8);
       expect(result.totalCount, 9);
       expect(result.results.length, 2);
-      expect(result.submittedAt.toUtc(), DateTime.utc(2026, 11, 10, 13, 55, 36));
+      expect(result.submittedAt?.toUtc(), DateTime.utc(2026, 11, 10, 13, 55, 36));
     });
 
     test('câu bỏ trống vẫn là null, không thành 0', () {
@@ -175,7 +184,7 @@ void main() {
       expect(item.score, 8.9);
       expect(item.correctCount, 8);
       expect(item.totalCount, 9);
-      expect(item.submittedAt.toUtc(), DateTime.utc(2026, 11, 10, 14, 2, 11));
+      expect(item.submittedAt?.toUtc(), DateTime.utc(2026, 11, 10, 14, 2, 11));
     });
 
     test('điểm 10.0 trong cột real có thể về JSON dạng số nguyên', () {

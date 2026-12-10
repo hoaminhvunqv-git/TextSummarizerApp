@@ -3,6 +3,10 @@
 /// Tên khóa giữ nguyên snake_case như response thật của backend trên Neon
 /// (2026-11-10) — cùng lý do với `history_models.dart`: hai key từng bị nhầm
 /// `length` / `selected_length` nên ánh xạ phải có test giữ chân.
+library;
+
+import 'json_parse.dart';
+
 class QuizQuestion {
   const QuizQuestion({
     required this.id,
@@ -26,11 +30,11 @@ class QuizQuestion {
   final String explanation;
 
   factory QuizQuestion.fromJson(Map<String, dynamic> json) => QuizQuestion(
-        id: _int(json['id']) ?? 0,
-        position: _int(json['position']) ?? 0,
+        id: jsonInt(json['id']) ?? 0,
+        position: jsonInt(json['position']) ?? 0,
         question: json['question'] as String? ?? '',
         options: (json['options'] as List?)?.map((e) => '$e').toList(growable: false) ?? const <String>[],
-        correctIndex: _int(json['correct_index']) ?? -1,
+        correctIndex: jsonInt(json['correct_index']) ?? -1,
         explanation: json['explanation'] as String? ?? '',
       );
 
@@ -54,7 +58,7 @@ class Quiz {
   final int id;
   final int summaryId;
   final String language;
-  final DateTime createdAt;
+  final DateTime? createdAt;
 
   /// Đã xếp theo `position` tăng dần kể từ lúc server ghi DB, app giữ nguyên thứ tự.
   final List<QuizQuestion> questions;
@@ -63,12 +67,12 @@ class Quiz {
   final int? quizRemaining;
 
   factory Quiz.fromJson(Map<String, dynamic> json) => Quiz(
-        id: _int(json['id']) ?? 0,
-        summaryId: _int(json['summary_id']) ?? 0,
+        id: jsonInt(json['id']) ?? 0,
+        summaryId: jsonInt(json['summary_id']) ?? 0,
         language: json['language'] as String? ?? 'vi',
-        createdAt: DateTime.parse(json['created_at'] as String),
+        createdAt: jsonDate(json['created_at']),
         questions: _questions(json['questions']),
-        quizRemaining: _int(_usage(json)?['quiz_remaining']),
+        quizRemaining: jsonInt(_usage(json)?['quiz_remaining']),
       );
 }
 
@@ -84,13 +88,13 @@ class QuizListItem {
   final int id;
   final int questionCount;
   final String language;
-  final DateTime createdAt;
+  final DateTime? createdAt;
 
   factory QuizListItem.fromJson(Map<String, dynamic> json) => QuizListItem(
-        id: _int(json['id']) ?? 0,
-        questionCount: _int(json['question_count']) ?? 0,
+        id: jsonInt(json['id']) ?? 0,
+        questionCount: jsonInt(json['question_count']) ?? 0,
         language: json['language'] as String? ?? 'vi',
-        createdAt: DateTime.parse(json['created_at'] as String),
+        createdAt: jsonDate(json['created_at']),
       );
 }
 
@@ -111,9 +115,9 @@ class QuestionResult {
   final bool isCorrect;
 
   factory QuestionResult.fromJson(Map<String, dynamic> json) => QuestionResult(
-        position: _int(json['position']) ?? 0,
-        selected: _int(json['selected']),
-        correctIndex: _int(json['correct_index']) ?? -1,
+        position: jsonInt(json['position']) ?? 0,
+        selected: jsonInt(json['selected']),
+        correctIndex: jsonInt(json['correct_index']) ?? -1,
         isCorrect: json['is_correct'] == true,
       );
 }
@@ -136,22 +140,22 @@ class AttemptResult {
   final int correctCount;
   final int totalCount;
   final List<QuestionResult> results;
-  final DateTime submittedAt;
+  final DateTime? submittedAt;
 
   factory AttemptResult.fromJson(Map<String, dynamic> json) {
     final raw = json['results'];
     return AttemptResult(
-      attemptId: _int(json['attempt_id']) ?? 0,
+      attemptId: jsonInt(json['attempt_id']) ?? 0,
       score: (json['score'] as num?)?.toDouble() ?? 0,
-      correctCount: _int(json['correct_count']) ?? 0,
-      totalCount: _int(json['total_count']) ?? 0,
+      correctCount: jsonInt(json['correct_count']) ?? 0,
+      totalCount: jsonInt(json['total_count']) ?? 0,
       results: raw is List
           ? raw
               .whereType<Map<dynamic, dynamic>>()
               .map((e) => QuestionResult.fromJson(e.cast<String, dynamic>()))
               .toList(growable: false)
           : const <QuestionResult>[],
-      submittedAt: DateTime.parse(json['submitted_at'] as String),
+      submittedAt: jsonDate(json['submitted_at']),
     );
   }
 }
@@ -173,14 +177,14 @@ class AttemptHistoryItem {
   final double score;
   final int correctCount;
   final int totalCount;
-  final DateTime submittedAt;
+  final DateTime? submittedAt;
 
   factory AttemptHistoryItem.fromJson(Map<String, dynamic> json) => AttemptHistoryItem(
-        id: _int(json['id']) ?? 0,
+        id: jsonInt(json['id']) ?? 0,
         score: (json['score'] as num?)?.toDouble() ?? 0,
-        correctCount: _int(json['correct_count']) ?? 0,
-        totalCount: _int(json['total_count']) ?? 0,
-        submittedAt: DateTime.parse(json['submitted_at'] as String),
+        correctCount: jsonInt(json['correct_count']) ?? 0,
+        totalCount: jsonInt(json['total_count']) ?? 0,
+        submittedAt: jsonDate(json['submitted_at']),
       );
 }
 
@@ -199,7 +203,3 @@ List<QuizQuestion> _questions(Object? raw) {
 
 /// A–D theo thứ tự 0–3, khớp cách server lưu `correct_index`.
 String optionLetter(int index) => String.fromCharCode(65 + index);
-
-/// JSON số có thể sang Dart dưới dạng `int` hoặc `double` (`score` là `real`),
-/// nên mọi số nguyên đều đi qua hàm này thay vì cast thẳng.
-int? _int(Object? value) => value is num ? value.toInt() : null;

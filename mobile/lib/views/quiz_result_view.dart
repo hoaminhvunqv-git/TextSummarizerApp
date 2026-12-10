@@ -208,7 +208,7 @@ class _PastAttemptTile extends StatelessWidget {
               ),
             ),
             Text(
-              _dateFormat.format(attempt.submittedAt),
+              attempt.submittedAt == null ? '—' : _dateFormat.format(attempt.submittedAt!),
               style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
             ),
           ],

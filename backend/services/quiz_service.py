@@ -77,13 +77,22 @@ VALUES (%s, %s, %s, %s, %s, %s, %s)
 RETURNING id, submitted_at;
 """
 
+# Trần cứng cho "Các lần làm trước": đây là danh sách duy nhất vừa không có trần,
+# vừa không bị một bộ đếm nào giới hạn — lượt **làm** quiz không tốn lời gọi AI (server
+# chấm từ `correct_index` sẵn có trong DB) nên số dòng của nó lớn dần theo số lần bấm
+# "Làm lại". 20 dòng đủ cho màn hình và đủ để response không phình theo thói quen của
+# cả một lớp. (`SELECT_QUIZ_PAGE_SQL` vẫn chưa có trần vì mỗi quiz đều đốt một lượt
+# QUIZ — trần 2/ngày của `usage_quota` đã gián tiếp chặn nó.)
+ATTEMPT_HISTORY_LIMIT = 20
+
 SELECT_ATTEMPTS_SQL = f"""
 SELECT qa.id, qa.score, qa.correct_count, qa.total_count, qa.submitted_at
 FROM quiz_attempts qa
 JOIN quiz_sessions qs ON qs.id = qa.quiz_session_id
 JOIN summaries s ON s.id = qs.summary_id
 WHERE qa.quiz_session_id = %s AND {OWNER_MATCH_SQL}
-ORDER BY qa.submitted_at DESC, qa.id DESC;
+ORDER BY qa.submitted_at DESC, qa.id DESC
+LIMIT {ATTEMPT_HISTORY_LIMIT};
 """
 
 
@@ -282,6 +291,9 @@ def list_attempts(quiz_id: int, device_id: Optional[str] = None,
 
     `answers_json_enc` của nhiều lượt cũ không cần tải về mỗi lần mở quiz; muốn xem lại
     từng câu thì dùng chính response của lần nộp bài.
+
+    Trả tối đa `ATTEMPT_HISTORY_LIMIT` (20) lượt và `total` là số dòng **đã trả về**,
+    không phải tổng lượt từ trước tới nay — xem chú thích ngay trên `SELECT_ATTEMPTS_SQL`.
     """
     owner = (user_id, device_id)
     with transaction() as conn:

@@ -540,6 +540,22 @@ def test_list_attempts_returns_scores_only_newest_first(db):
     assert params == (5, None, "device-1")
 
 
+def test_attempt_history_is_capped_because_making_a_quiz_costs_no_ai(db):
+    """Lượt **làm** quiz không tốn lượt AI nào, nên danh sách này là chỗ duy nhất vừa
+    không có bộ đếm vừa lớn tuỳ ý — trần phải nằm trong SQL, không chỉ trong docstring.
+
+    Con số 20 viết cứng tại đây là cố ý: đổi `ATTEMPT_HISTORY_LIMIT` mà không sửa
+    docs/API.md thì test này gãy.
+    """
+    rows = [(100 - i, i * 0.5, i, 20, WHEN) for i in range(20, 0, -1)]
+    cur = db([(5, 12, 3, "vi", WHEN), rows])
+
+    data = quiz_service.list_attempts(5, device_id="device-1")
+
+    assert "LIMIT 20" in cur.calls[1][0]
+    assert len(data["items"]) == data["total"] == 20
+
+
 def test_list_attempts_never_called_with_no_history(db):
     db([(5, 12, 3, "vi", WHEN), []])
 

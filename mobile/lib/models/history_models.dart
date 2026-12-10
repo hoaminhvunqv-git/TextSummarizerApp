@@ -1,3 +1,5 @@
+import 'json_parse.dart';
+
 /// Model cho hai response của API lịch sử (docs/API.md: GET /summaries, GET /summaries/{id}).
 class HistoryItem {
   const HistoryItem({
@@ -14,15 +16,18 @@ class HistoryItem {
   final String description;
   final String language;
   final String source;
-  final DateTime createdAt;
+
+  /// `null` khi server trả thiếu/một chuỗi ngày không parse được. Màn lịch sử hiển thị
+  /// "—" thay vì bịa ra một ngày, vì 01/01/1970 trông như dữ liệu thật.
+  final DateTime? createdAt;
 
   factory HistoryItem.fromJson(Map<String, dynamic> json) => HistoryItem(
-        id: json['id'] as int,
+        id: jsonInt(json['id']) ?? 0,
         title: json['title'] as String? ?? '',
         description: json['description'] as String? ?? '',
         language: json['language'] as String? ?? 'vi',
         source: json['source'] as String? ?? 'gemini',
-        createdAt: DateTime.parse(json['created_at'] as String),
+        createdAt: jsonDate(json['created_at']),
       );
 }
 
@@ -47,17 +52,17 @@ class SummaryDetail {
   final int originalLength;
   final String language;
   final String source;
-  final DateTime createdAt;
+  final DateTime? createdAt;
 
   factory SummaryDetail.fromJson(Map<String, dynamic> json) => SummaryDetail(
-        id: json['id'] as int,
+        id: jsonInt(json['id']) ?? 0,
         title: json['title'] as String? ?? '',
         description: json['description'] as String? ?? '',
         summary: json['summary'] as String? ?? '',
         originalText: json['original_text'] as String? ?? '',
-        originalLength: json['original_length'] as int? ?? 0,
+        originalLength: jsonInt(json['original_length']) ?? 0,
         language: json['language'] as String? ?? 'vi',
         source: json['source'] as String? ?? 'gemini',
-        createdAt: DateTime.parse(json['created_at'] as String),
+        createdAt: jsonDate(json['created_at']),
       );
 }

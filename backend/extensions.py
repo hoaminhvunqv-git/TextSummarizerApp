@@ -35,7 +35,7 @@ def get_rate_limit_key() -> str:
 
 
 # Khởi tạo chưa gắn app để routes có thể import mà không gây import vòng với app.py.
-# Storage RAM chỉ đúng khi chạy 1 worker (SPEC 2.2: gunicorn --workers 1 --threads 4).
+# Storage RAM chỉ đúng khi chạy 1 worker (SPEC 2.2: gunicorn --workers 1 --threads 8).
 limiter = Limiter(
     key_func=get_rate_limit_key,
     default_limits=[f"{Config.RATE_LIMIT_PER_MINUTE} per minute"],

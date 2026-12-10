@@ -42,7 +42,17 @@ void main() {
     test('created_at +07:00 giữ đúng thời điểm tuyệt đối', () {
       final item = HistoryItem.fromJson(listItem);
 
-      expect(item.createdAt.toUtc(), DateTime.utc(2026, 11, 10, 12, 36));
+      expect(item.createdAt?.toUtc(), DateTime.utc(2026, 11, 10, 12, 36));
+    });
+
+    test('created_at hoặc id sai kiểu không ném exception', () {
+      final item = HistoryItem.fromJson(const <String, dynamic>{
+        'id': '7',
+        'created_at': 'khong-phai-ngay',
+      });
+
+      expect(item.id, 0);
+      expect(item.createdAt, isNull);
     });
   });
 
@@ -53,7 +63,7 @@ void main() {
       expect(detail.originalText, 'Văn bản gốc 501 ký tự, có dấu tiếng Việt.');
       expect(detail.originalLength, 501);
       expect(detail.summary, 'Bản tóm tắt thật, một đoạn văn duy nhất.');
-      expect(detail.createdAt.toUtc(), DateTime.utc(2026, 11, 10, 12, 36));
+      expect(detail.createdAt?.toUtc(), DateTime.utc(2026, 11, 10, 12, 36));
     });
 
     test('trường khuyết thành chuỗi rỗng thay vì crash', () {
