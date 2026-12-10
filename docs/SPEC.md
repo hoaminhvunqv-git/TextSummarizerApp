@@ -129,7 +129,7 @@ TextSummarizerAI/
     └── lib/
         ├── main.dart
         ├── core/               # api_client.dart, constants.dart, storage_service.dart, theme.dart, wake_hint.dart
-        ├── models/             # history_models.dart, quiz_models.dart
+        ├── models/             # history_models.dart, quiz_models.dart, json_parse.dart
         ├── providers/          # summary_provider.dart, history_provider.dart, quiz_provider.dart
         └── views/              # home_view, history_view, summary_detail_view, quiz_view, quiz_result_view
 ```
@@ -184,7 +184,7 @@ TextSummarizerAI/
 
 ### 5.3. OCR
 - **Đã chốt (2026-11-07): Gemini Vision qua `POST /api/v1/ocr`** — app gửi ảnh (nén, ≤ 4MB, jpeg/png/webp) lên backend, backend dùng prompt trong `PROMPTS.md` và `ocr_service.py`. Không dùng ML Kit on-device vì script Latin sai dấu tiếng Việt nhiều.
-- **Sổ lượt riêng cho OCR (áp dụng 2026-11-22):** khách **1**/ngày, tài khoản **2**/ngày, ghi vào `usage_quota` với `usage_type = 'OCR'`; không trừ lượt tóm tắt. Bộ chặn `Flask-Limiter` "20 per day" theo RAM/IP từng đứng ở route này đã **gỡ** — để hai bộ đếm cùng chặn thì bộ đếm RAM thắng và ghi nợ sai người (tiền lệ bước 2.5: không bao giờ hai bộ đếm, không bao giờ bằng 0).
+- **Sổ lượt riêng cho OCR (áp dụng 2026-11-22, nới khách lên 2 ngày 2026-12-09):** khách **2**/ngày, tài khoản **2**/ngày *(thiết kế để dành, GĐ4 hoãn)*, ghi vào `usage_quota` với `usage_type = 'OCR'`; không trừ lượt tóm tắt. Bộ chặn `Flask-Limiter` "20 per day" theo RAM/IP từng đứng ở route này đã **gỡ** — để hai bộ đếm cùng chặn thì bộ đếm RAM thắng và ghi nợ sai người (tiền lệ bước 2.5: không bao giờ hai bộ đếm, không bao giờ bằng 0).
 - OCR không có đường fallback: nếu **ngân sách lời gọi AI toàn cục** (mục 5.5) đã cạn, `/ocr` trả 503 `AI_UNAVAILABLE` — *"Công cụ quét ảnh tạm ngừng hôm nay vì máy chủ AI đã hết lượt. Vui lòng thử lại sau nửa đêm."* — câu khác hẳn 429 `QUOTA_EXCEEDED` "hết lượt của bạn", để app không gộp hai chuyện thành một.
 - Ảnh không nhận ra chữ (`OCR_NO_TEXT`) **không** tính lượt: lượt chỉ mất khi có văn bản thật.
 - Lỗi: `FILE_TOO_LARGE` (413), `FILE_UNSUPPORTED`, `OCR_NO_TEXT` (400), `QUOTA_EXCEEDED` (429), `AI_UNAVAILABLE` (503).

@@ -29,6 +29,7 @@ App **hiển thị nguyên văn `message`** cho mọi lỗi mà request đi tớ
 | GET | `/config` | Không | 1 | `min_app_version`, giới hạn |
 | POST | `/summaries` | Device | 1 (GĐ2 lưu DB) | Tóm tắt văn bản |
 | POST | `/files/extract` | Device | 1 | Trích text từ TXT/DOCX/PDF |
+| POST | `/ocr` | Device | 1 | Gemini Vision OCR |
 | GET | `/usage` | Device | 2 | Lượt còn lại hôm nay |
 | GET | `/summaries?page=&limit=` | Device | 2 | Danh sách lịch sử (phân trang) |
 | GET | `/summaries/{id}` | Device | 2 | Chi tiết (gồm văn bản gốc) |
@@ -47,7 +48,7 @@ App **hiển thị nguyên văn `message`** cho mọi lỗi mà request đi tớ
 | GET | `/auth/me` | JWT | **4 — hoãn, chưa triển khai** | Thông tin tài khoản |
 
 Bảy dòng `/auth/*` cuối bảng **không tồn tại trên server**: mọi request tới chúng trả 404. Hợp đồng vẫn ghi ở đây vì lược đồ DB (`users`, `otp_codes`) đã dựng sẵn từ đầu — chi tiết mẫu ở cuối mục 4 đều là **thiết kế để dành**.
-| POST | `/ocr` | Device | 1 | Gemini Vision OCR |
+
 
 ## 4. Chi tiết & JSON mẫu
 
@@ -199,7 +200,7 @@ Server **tự chấm, không tin client**: mọi trường `score` / `correct_co
             "items": [ { "id": 9, "score": 6.0, "correct_count": 3, "total_count": 5,
                          "submitted_at": "2026-11-10T20:55:36+07:00" } ] } }
 ```
-Toàn bộ lượt làm bài của một quiz, mới nhất trước (`submitted_at DESC, id DESC`). Trang này **không** kèm `answers` hay `results`: muốn xem lại chi tiết từng câu thì nộp lại bài. Chưa làm lần nào → 200 với `items: []`; quiz không thuộc người gọi hoặc id không phải số → 404 `NOT_FOUND` ("Không tìm thấy quiz này."). Đọc lịch sử **không** trừ lượt.
+Tối đa 20 lượt làm bài gần nhất của một quiz, mới nhất trước (`submitted_at DESC, id DESC`). Trang này **không** kèm `answers` hay `results`: muốn xem lại chi tiết từng câu thì nộp lại bài. Chưa làm lần nào → 200 với `items: []`; quiz không thuộc người gọi hoặc id không phải số → 404 `NOT_FOUND` ("Không tìm thấy quiz này."). Đọc lịch sử **không** trừ lượt.
 
 > Trạng thái app (2026-11-11): mục **"Các lần làm trước"** ở màn kết quả quiz gọi endpoint này ngay sau khi nộp bài, lọc bỏ lượt vừa nộp rồi liệt kê điểm + thời điểm (mới nhất trước). Lỗi tải chỉ làm ẩn mục, không chặn màn điểm. Đường dẫn và shape đã kiểm khớp với `app.url_map`.
 

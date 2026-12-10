@@ -4,12 +4,12 @@
 > Mỗi bước nhỏ: AI lập kế hoạch → bạn duyệt → code → test → commit.
 
 ## Bước 0 — Chuẩn bị (trước khi code)
-- [ ] Tạo repo Git, **commit đầu tiên chứa `.gitignore`** (`.env`, `*.jks`, `key.properties`, `.venv/`, `build/`, `__pycache__/`).
-- [ ] Lấy Gemini API key; tạo `.env` (không commit) và `.env.example`.
-- [ ] Sinh `ENCRYPTION_KEY` (32 byte base64) và **backup vào trình quản lý mật khẩu**. ~~và `JWT_SECRET`~~ — GĐ4 hoãn nên không cần sinh; biến này server chưa từng đọc.
-- [ ] Chuẩn bị `testdata/` theo SPEC mục 9.
+- [x] Tạo repo Git, **commit đầu tiên chứa `.gitignore`** (`.env`, `*.jks`, `key.properties`, `.venv/`, `build/`, `__pycache__/`).
+- [x] Lấy Gemini API key; tạo `.env` (không commit) và `.env.example`.
+- [x] Sinh `ENCRYPTION_KEY` (32 byte base64) và **backup vào trình quản lý mật khẩu**. ~~và `JWT_SECRET`~~ — GĐ4 hoãn nên không cần sinh; biến này server chưa từng đọc.
+- [x] Chuẩn bị `testdata/` theo SPEC mục 9.
 - [x] Chuẩn bị `app_icon.png` và font Roboto — **đã làm, nhưng khác kế hoạch**: ảnh thật là `mobile/icons/app_icon.png` **2048×2048** RGBA (không phải 1024), và từ 2026-12-09 nó **không còn nằm trong `assets/`** vì không màn hình nào đọc nó — nhét vào đó chỉ làm APK nặng thêm 4,6 MB. Ảnh này giờ chỉ là *nguồn* để sinh biểu tượng app (xem Production bước 4). Font Roboto 4 kiểu trong `mobile/fonts/` vẫn đang đóng gói và vẫn được dùng.
-- [ ] Cài Flutter, Python 3.11+, Android SDK. Có điện thoại Android hoặc emulator.
+- [x] Cài Flutter, Python 3.11+, Android SDK. Có điện thoại Android hoặc emulator.
 
 ---
 
@@ -150,7 +150,7 @@ Mục này giữ lại những việc **không phải auth** từng nằm trong 
 8. ⬜ **Checklist smoke sau deploy — cố ý không lấy `/health` làm bằng chứng.** `/health` được viết để không đụng DB và không đụng key (`backend/routes/system_routes.py`), nên một service thiếu `ENCRYPTION_KEY` vẫn trả 200 xanh. Mỗi dòng dưới đây loại đúng một khả năng, chạy từ Git Bash với `U=https://<app>.onrender.com` và `HD='-H "X-Device-ID: 3f2504e0-4f89-41d3-9a0c-0305e82c3301" -H "X-App-Version: 1.0.0"'`:
    1. `curl -s $U/health` → `{"status":"ok"}`. Mới chỉ chứng minh gunicorn sống.
    2. `curl -s $HD $U/api/v1/config` → `guest` 3/2/2 và `ai_calls_per_day: 18`. Chứng minh env được nạp thật, không phải mặc định của code.
-   3. `POST /api/v1/summaries` với văn bản < 400 ký tự → phải 400 `INVALID_INPUT`. Chứng minh validator tồn tại trên bản dựng.
+   3. `POST /api/v1/summaries` với văn bản < 400 ký tự → phải 400 `TEXT_TOO_SHORT`. Chứng minh validator tồn tại trên bản dựng.
    4. `POST /api/v1/summaries` với `testdata/vi_500.txt` → 201. `source=tfidf` nghĩa là key Gemini thiếu/sai; 500 nghĩa `DATABASE_URL` hoặc `ENCRYPTION_KEY` có vấn đề. Đây là bước đầu tiên chạm cả DB và key — **và cũng là bước tốn tiền**: 500 ở đây vẫn trừ đồng hồ `g:ai`, vì `history_service.save_summary` chỉ nổ sau khi Gemini đã trả lời. Sửa key rồi quay lại, đừng bấm thử năm lần.
    5. `GET /api/v1/summaries?limit=1` → 200 và thấy đúng bản ghi vừa tạo. Đây mới là phép thử `ENCRYPTION_KEY` thật sự (giải mã), thứ mà `/health` không bao giờ chạm tới.
    6. `GET /api/v1/usage` → lượt còn lại đã giảm đúng, và `POST /api/v1/ocr` thêm một tấm ảnh để xác nhận `usage_type='OCR'` ghi được (điều kiện của migration `002`).

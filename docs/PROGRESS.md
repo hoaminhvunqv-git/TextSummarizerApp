@@ -154,7 +154,7 @@ Cổ chai thật của buổi demo **không phải** việc bỏ GĐ4 mà là **
   - Card "Trắc nghiệm" liệt kê quiz đã có để **mở lại không tốn lượt**, và tắt nút tạo khi `original_length < 400` (server sẽ 400 `QUIZ_TEXT_TOO_SHORT`); lỗi hiển thị bằng đúng message server qua `_messageOf` — "hết lượt quiz" ≠ "quiz không tồn tại" ≠ "mất mạng".
   - **Kiểm hợp đồng Dart ↔ backend** (script tạm, đã xoá): regex bóc mọi `dio.get/post('<path>')` trong provider rồi match với `app.url_map` → 4/4 khớp endpoint `quiz.create_quiz|list_quizzes|get_quiz|submit_attempt`; gọi thật qua Neon với đúng header app gửi → 201 `score 8.9` cho mảng 9 phần tử có `null`, tên khóa response khớp từng model, và body key sai `answer` → 400. Lần chạy đầu chính script này bỏ sót `POST create` vì regex không nuốt được generic lồng `dio.post<Map<String, dynamic>>` — đã sửa regex và bỏ generic thừa.
   - **Chưa đóng được bằng test tự động**: 3.5b — bấm thật trên máy Android (tạo quiz ~20–30s có spinner, làm 9 câu, nộp, xem điểm, Làm lại). Widget test không thay được vì không có platform channel và không có máy chủ.
-- Bước A+B quota (2026-11-22, chưa commit — git là của chủ dự án): **ngưỡng theo vai trò + đồng hồ AI toàn cục + OCR vào DB + hoàn lượt TF-IDF + dòng ba loại lượt trên Home.**
+- Bước A+B quota (2026-11-22, đã commit — `994d5de`, `7914bb2`, `e005825`): **ngưỡng theo vai trò + đồng hồ AI toàn cục + OCR vào DB + hoàn lượt TF-IDF + dòng ba loại lượt trên Home.**
   - Backend: `config.py` (7 biến env mới thay cặp hằng 20/20), `quota_service.py` (`USAGE_OCR`/`USAGE_AI`, `AI_OWNER='g:ai'`, `role_of`, `limit_for(usage_type, owner)`, `reserve_ai_call`/`refund_ai_call`, `get_usage` trả thêm khối `ocr`), `gemini_service.summarize(..., use_ai=False)` (đường TF-IDF thuần, không gọi SDK), `summary_routes.py` / `quiz_routes.py` / `ocr_routes.py` (thứ tự *đồng hồ AI → lượt cá nhân → gọi AI*, matrix hoàn lượt, 503 message riêng từng tính năng), `system_routes.py` (`limits` lồng `guest`/`account`/`ai_calls_per_day`), `schema.sql` + migration `002_usage_type_ocr_ai.sql`. Bỏ `@limiter.limit("20 per day")` trên `/ocr` ngay trong bước thêm sổ lượt OCR — tiền lệ bước 2.5, không để hai bộ đếm cùng chặn.
   - Flutter: `summary_provider.dart` (`quizRemaining`/`ocrRemaining`, `loadUsage()` đọc cả ba khối, gọi lại `loadUsage()` sau mỗi lần OCR), `home_view.dart` (dòng lượt gộp ba loại + lời thông báo TF-IDF trong thẻ kết quả), `summary_detail_view.dart` (báo `loadUsage()` sau khi tạo quiz thành công).
   - Kiểm tự động: `pytest` **327 passed / 1 deselected**, `flutter analyze` sạch, `flutter test` **32 passed** (thêm `mobile/test/home_usage_line_test.dart`: 2 widget test — dòng ba loại lượt từ `GET /usage`, và TF-IDF có/không có dòng thông báo + số lượt tụt theo khối `usage` của 201).
@@ -364,7 +364,7 @@ Tất cả gọi vào server đang chạy cổng 5000, header `X-Device-ID` (UUI
 - Test backend:
   ```bash
   cd backend
-  .\.venv\Scripts\pytest -q            # 327 tests, không gọi API thật, không cần DATABASE_URL
+  .\.venv\Scripts\pytest -q            # 341 tests, không gọi API thật, không cần DATABASE_URL
   .\.venv\Scripts\pytest -m live -v  # chỉ test gọi Gemini thật (tốn quota, cần GEMINI_API_KEY trong .env)
   ```
 - Áp migration lên DB thật (chạy khi mới tạo DB hoặc mỗi lần thêm file trong `database/migrations/`):
@@ -380,9 +380,9 @@ Tất cả gọi vào server đang chạy cổng 5000, header `X-Device-ID` (UUI
   ```bash
   cd mobile
   flutter analyze                                                 # No issues found
-  flutter test                                                    # 34 passed (toàn bộ 6 file test)
-  flutter test test/history_models_test.dart                      # 4 passed — model lịch sử/chi tiết khớp JSON thật
-  flutter test test/quiz_models_test.dart test/quiz_view_test.dart   # 25 passed — model quiz + màn làm bài/kết quả/lịch sử
+  flutter test                                                    # 40 passed (toàn bộ 7 file test)
+  flutter test test/history_models_test.dart                      # model lịch sử/chi tiết khớp JSON thật
+  flutter test test/quiz_models_test.dart test/quiz_view_test.dart   # model quiz + màn làm bài/kết quả/lịch sử
   ```
   `widget_test.dart` đã xanh từ 2026-11-12 (mock `Clipboard.getData`), nên `flutter test` không kèm đường dẫn chạy được toàn suite mà không còn lỗi cũ.
 - Chạy app Flutter trên thiết bị/emulator:
@@ -452,6 +452,6 @@ Tất cả gọi vào server đang chạy cổng 5000, header `X-Device-ID` (UUI
     -H "X-Device-ID: 3f2504e0-4f89-41d3-9a0c-0305e82c3301" \
     -H "X-App-Version: 1.0.0" -d @"$D/vi_500.json"
   ```
-  Mong đợi: 201, `data.source=gemini`, `data.language=vi`, `data.id` là số nguyên thật (bản ghi đã lưu trong `summaries`), `usage.summary_remaining` giảm 1 và `usage.quiz_remaining`/`ocr_remaining` giữ nguyên. Từ GĐ2 curl thật **cần** `DATABASE_URL` và `ENCRYPTION_KEY`, mỗi request thành công trừ 1 trong **2** lượt tóm tắt/ngày của khách theo `X-Device-ID` (tài khoản: 4), và trừ 1 trong **18** lời gọi AI toàn cục `g:ai`.
+  Mong đợi: 201, `data.source=gemini`, `data.language=vi`, `data.id` là số nguyên thật (bản ghi đã lưu trong `summaries`), `usage.summary_remaining` giảm 1 và `usage.quiz_remaining`/`ocr_remaining` giữ nguyên. Từ GĐ2 curl thật **cần** `DATABASE_URL` và `ENCRYPTION_KEY`, mỗi request thành công trừ 1 trong **3** lượt tóm tắt/ngày của khách theo `X-Device-ID` (mức 4 cho tài khoản thuộc GĐ4 đã hoãn), và trừ 1 trong **18** lời gọi AI toàn cục `g:ai`.
   Test fallback: chạy server khác cổng với key sai — `PORT=5001 GEMINI_API_KEY=sai python app.py` → vẫn 201 nhưng `source=tfidf`.
   Lưu ý giới hạn 30 request/phút/IP khi curl nhiều lần liên tiếp (nghỉ 1 phút hoặc đặt `RATELIMIT_ENABLED=0`). Mọi sổ lượt/ngày (tóm tắt, quiz, OCR, đồng hồ `g:ai`) đều nằm trong bảng `usage_quota`, không còn do Flask-Limiter giữ nữa nên đổi `RATELIMIT_ENABLED` không mở thêm được lượt nào.
