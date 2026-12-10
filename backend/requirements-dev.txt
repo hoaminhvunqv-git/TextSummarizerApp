@@ -1,0 +1,4 @@
+# Chỉ dùng trên máy phát triển — production không cài thứ trong file này.
+# Build của Render chạy `pip install -r requirements.txt` nên không đụng file này.
+-r requirements.txt
+pytest==9.2.0

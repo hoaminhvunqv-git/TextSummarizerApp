@@ -67,8 +67,10 @@ def create_app(config_class=Config) -> Flask:
     # Hiển thị ký tự tiếng Việt UTF-8 trực tiếp thay vì mã hoá unicode escape (\u...)
     app.json.ensure_ascii = False
 
-    # Bật CORS cho môi trường dev/web test (mobile app giao tiếp qua HTTPS không cần CORS)
-    CORS(app)
+    # CORS chỉ còn cho việc thử API bằng trình duyệt trên máy phát triển. App Flutter không
+    # phải trình duyệt nên không cần header này; gọi `CORS(app)` trần là mở API cho MỌI trang
+    # web gửi request từ máy người dùng. Siết về origin local ngày 2026-12-10.
+    CORS(app, origins=("http://localhost:5000", "http://127.0.0.1:5000"))
 
     # Render đặt Flask sau reverse proxy: không có ProxyFix thì request.remote_addr
     # luôn là IP của proxy và mọi người dùng bị tính chung một giới hạn.

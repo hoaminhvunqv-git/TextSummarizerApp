@@ -7,10 +7,19 @@ services:
     rootDir: backend
     plan: free
     autoDeploy: true
-    buildCommand: pip install -r requirements.txt
+    # Migrate gắn vào build từ 2026-12-10: database/migrate.py chỉ áp những file chưa có trong
+    # bảng schema_migrations, nên chạy trên Neon hiện tại là không làm gì cả. Nó tồn tại cho
+    # trường hợp DB trống (branch mới): thiếu nó service vẫn boot, /health vẫn xanh, mọi request
+    # chạm DB trả 500. Đổi lại, Neon không trả lời được từ máy build thì build fail — thà fail
+    # ở build còn hơn có một service trông bình thường nhưng không dùng được.
+    buildCommand: pip install -r requirements.txt && python database/migrate.py
     # gunicorn bỏ qua app.run() nên phải bind explicit vào $PORT của Render.
     # --workers 1 là bắt buộc: bộ đếm Flask-Limiter nằm trong RAM (SPEC 2.2).
-    startCommand: gunicorn app:app --workers 1 --threads 4 --bind 0.0.0.0:$PORT
+    # --threads 8 (nâng từ 4 ngày 2026-12-10): mỗi request chờ Gemini 17–30 giây và chiếm
+    # một slot trong toàn bộ thời gian đó, nên 4 slot là cả lớp cùng bấm thì người thứ 5 chờ.
+    # Bất biến phải giữ: threads <= POOL_MAX_CONN (database/db.py = 8) — vượt số đó là request
+    # chờ mượn connection và nhận 503 "máy chủ đang bận".
+    startCommand: gunicorn app:app --workers 1 --threads 8 --bind 0.0.0.0:$PORT
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION
@@ -55,12 +64,26 @@ services:
       # ACCOUNT_SUMMARY/QUIZ/OCR_LIMIT chỉ áp cho owner_key dạng `u:` — không xảy ra
       # từ khi GĐ4 hoãn (2026-12-09). Không khai ở đây; mặc định trong config.py.
       # Key bí mật: điền tay trong Render dashboard (sync:false = blueprint không mang giá trị).
+      #
+      # BẤT BIẾN CẶP KEY/DB (quyết định 2026-12-10, Production bước 0 trong PHASES.md):
+      # GEMINI_API_KEY và DATABASE_URL phải đi cùng cặp — hoặc cả hai riêng, hoặc cả hai
+      # dùng lại của laptop. Nửa vời thì hỏng theo hai cách khác nhau:
+      #   key riêng + DB chung  -> đồng hồ `g:ai` (18 lời gọi/ngày, MỘT dòng duy nhất cho cả
+      #                            server) vẫn chặn dù key mới còn nguyên ngân sách;
+      #   key chung + DB riêng  -> server nội bộ gật đầu, Gemini trả 429 giữa buổi demo.
+      # Bản chốt: production lấy key Gemini RIÊNG và branch Neon RIÊNG.
+      # ENCRYPTION_KEY: nếu DATABASE_URL trỏ vào branch đã có dữ liệu thì phải dùng đúng
+      # key đã mã hóa các dòng đó — key khác là giải mã fail, trả 500, không có đường cứu.
+      # Branch trống thì tự sinh key mới thoải mái.
       - key: GEMINI_API_KEY
         sync: false
       # Hai key này là điều kiện chạy của GĐ2-GĐ3, không còn là "chưa cần":
       # DATABASE_URL cho lịch sử + quota + quiz trên Neon, ENCRYPTION_KEY cho
       # crypto_service khi ghi/đọc văn bản gốc. Thiếu chúng, /health vẫn xanh
-      # nhưng mọi request chạm DB trả 500.
+      # nhưng mọi request chạm DB trả 500. Cụ thể: thiếu DATABASE_URL thì POST /summaries
+      # nổ ở bước trừ lượt (`_ai_budget_left` cố tình để lỗi DB nổ); thiếu ENCRYPTION_KEY
+      # thì nổ MUỘN HƠN — ngay tại history_service.save_summary, tức là sau khi Gemini đã
+      # tiêu tiền và đồng hồ `g:ai` đã bị trừ, nên mỗi lần thử lại là tốn thêm một lời gọi.
       - key: DATABASE_URL
         sync: false
       - key: ENCRYPTION_KEY

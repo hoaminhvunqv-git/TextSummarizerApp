@@ -1,12 +1,18 @@
-Flask>=3.0.0
-python-dotenv>=1.0.0
-Flask-Cors>=4.0.0
-Flask-Limiter>=3.5.0
-pytest>=8.0.0
-scikit-learn>=1.3.0
-google-genai>=1.0.0
-python-docx>=1.1.0
-pypdf>=4.0.0
-psycopg2-binary>=2.9.9
-cryptography>=42.0.0
+# Phiên bản KHOÁ CỨNG (==) đúng theo bản đang cài thật trên máy phát triển, kiểm ngày
+# 2026-12-10 bằng `pip list`. Trước đây mọi dòng là `>=`, nghĩa là một lần push bất kỳ
+# cũng có thể kéo về bản mà chưa có test nào chạy qua. Nâng cấp = đổi ở đây, chạy
+# `pytest` (cần requirements-dev.txt) rồi mới build lại.
+# pytest không nằm ở file này: server production không chạy test, Render đỡ tải nó.
+Flask==3.1.3
+python-dotenv==1.2.4
+Flask-Cors==6.0.5
+Flask-Limiter==4.1.1
+scikit-learn==1.9.1
+google-genai==3.0.0
+python-docx==1.2.0
+pypdf==7.0.0
+psycopg2-binary==2.9.13
+cryptography==50.0.2
+# Không khoá được: marker loại Windows nên máy phát triển không cài gunicorn, không có
+# bản "đã kiểm chứng" để mà khoá. 22.x là dòng duy nhất cho phép Render chạy.
 gunicorn>=22.0; platform_system != "Windows"

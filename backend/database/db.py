@@ -21,7 +21,10 @@ except ImportError:
 # psycopg2 chỉ GIỮ lại connection khi số connection nhàn rỗi còn dưới minconn,
 # nên minconn=1 biến mỗi burst thành một lần bắt tay TLS mới với Neon.
 POOL_MIN_CONN = 4
-# render.yaml chạy 1 worker x 4 threads, cộng thêm dự phòng cho request chồng nhau.
+# render.yaml chạy 1 worker x 8 threads (nâng từ 4 ngày 2026-12-10), mỗi thread mượn nhiều
+# nhất một connection trong một khối transaction, nên 8 là vừa khít — không có chỗ thừa.
+# Bất biến: POOL_MAX_CONN >= số threads. Hạ xuống dưới là request hết chỗ sẽ nhận 503
+# "Máy chủ đang bận" thay vì bị chậm.
 POOL_MAX_CONN = 8
 
 _pool: Optional[pool.ThreadedConnectionPool] = None
