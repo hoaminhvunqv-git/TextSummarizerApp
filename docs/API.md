@@ -58,7 +58,7 @@ Request:
 { "text": "<400–30000 ký tự>", "length": "medium" }
 ```
 `length`: `short | medium | long`, mặc định `medium`.
-Giới hạn theo `X-Device-ID`: **3 lượt tóm tắt/ngày** (hết → 429 `QUOTA_EXCEEDED`) và 30 request/phút (→ 429 `RATE_LIMITED`). Trần do bảng `usage_quota` giữ (đặt chỗ nguyên tử, mốc nửa đêm +07, không mất khi restart server); `Flask-Limiter` chỉ còn vai trò 30 request/phút trên route này. *Mức 4 dành cho hạng tài khoản vẫn còn trong `config.py` nhưng **không với tới được**: GĐ4 hoãn nên cả năm chỗ gọi `owner_key()` chỉ truyền `device_id`, không đường nào sinh `owner_key` dạng `u:<user_id>`.*
+Giới hạn theo `X-Device-ID`: **3 lượt tóm tắt AI/ngày** và 30 request/phút (→ 429 `RATE_LIMITED`). Hết 3 lượt AI **không còn 429**: request thứ 4 trở đi vẫn trả 201 với `source: "tfidf"`, không gọi Gemini, không trừ thêm lượt và vẫn lưu lịch sử; TF-IDF không có trần ngày, chỉ chịu 30 request/phút. Trần do bảng `usage_quota` giữ (đặt chỗ nguyên tử, mốc nửa đêm +07, không mất khi restart server); `Flask-Limiter` chỉ còn vai trò 30 request/phút trên route này. *Mức 4 dành cho hạng tài khoản vẫn còn trong `config.py` nhưng **không với tới được**: GĐ4 hoãn nên cả năm chỗ gọi `owner_key()` chỉ truyền `device_id`, không đường nào sinh `owner_key` dạng `u:<user_id>`.*
 Đứng sau trần người dùng còn một **đồng hồ toàn cục 18 lời gọi AI/ngày cho cả server** (`g:ai`): cạn là hết, nhưng `/summaries` **không** báo lỗi — nó tự lùi về bản TF-IDF và **không trừ lượt người dùng** (201, `source: "tfidf"`). `POST /ocr` và tạo quiz không có đường lùi nên trả 503 `AI_UNAVAILABLE`.
 Độ dài bản tóm tắt = tỷ lệ số từ bản gốc (12% / 22% / 35%, kẹp trong 25–120 / 40–260 / 60–450 từ). Mốc `medium` cần bản gốc ≥ 1.000 ký tự, `long` cần ≥ 2.000 ký tự; chưa đạt thì trả `LENGTH_NOT_UNLOCKED`.
 
@@ -82,7 +82,8 @@ Response 201 (GĐ2 trở đi có `id`; GĐ1 `id` = `null`):
 
 Ghi chú theo giai đoạn: ở GĐ1 `id` = `null` và `usage.*` = `null` (chưa lưu DB, chưa theo dõi quota). Từ **bước 2.5**, `id` là số của dòng vừa ghi vào `summaries`, `created_at` là mốc DB ghi nhận đổi sang `+07:00`, `usage.summary_remaining`/`quiz_remaining`/`ocr_remaining` có giá trị thật từ `usage_quota`. Nội dung văn bản chỉ được lưu ở dạng mã hóa; response trả plaintext cho đúng người gọi (kiểm tra quyền sở hữu ở 2.6).
 - **`usage` có thể là `{ "summary_remaining": null, "quiz_remaining": null, "ocr_remaining": null }`** (từ 2026-11-12): bản ghi đã commit thành công nhưng lần đọc `usage_quota` kế tiếp thất bại. Server **không** hoàn lượt trong tình huống này — lượt đã thật sự tiêu — và response vẫn là 201, vì báo lỗi ở đây sẽ khiến app bấm lại và đốt thêm lượt. App hiển thị "chưa đọc được lượt còn lại" thay vì một con số.
-- **Bản TF-IDF thì không tiêu lượt** (từ 2026-11-22): `source: "tfidf"` + 201 nghĩa là server đã hoàn lại đúng một lượt SUMMARY (matrix ở SPEC 5.5), nên `usage.summary_remaining` quay về số trước khi bấm. App không hiện cảnh báo, chỉ một dòng chữ phụ giải thích "chế độ rút gọn".
+- **Bản TF-IDF thì không tiêu lượt** (từ 2026-11-22; mở rộng 2026-12-11): `source: "tfidf"` + 201 nghĩa là không có lượt AI nào bị giữ lại. Nếu do Gemini fail sau khi đặt chỗ, server hoàn đúng một lượt SUMMARY (matrix ở SPEC 5.5); nếu do hết lượt cá nhân hoặc hết đồng hồ chung thì không đặt chỗ nên `usage.summary_remaining` giữ nguyên (thường là 0). App không hiện cảnh báo, chỉ một dòng chữ phụ giải thích lý do.
+- **Hết lượt tóm tắt cá nhân (từ 2026-12-11):** request thứ 4 trở đi trả **201** với `source: "tfidf"`, `summary_remaining: 0`, không gọi Gemini và vẫn lưu lịch sử. Đây là ngoại lệ chỉ của `/summaries`; `POST /ocr` và tạo quiz vẫn trả 429 `QUOTA_EXCEEDED` khi hết lượt của người dùng. App hiện dòng lượt "Đã hết lượt tóm tắt AI hôm nay — vẫn tóm tắt được bằng TF-IDF..." và không hiện lỗi đỏ.
 - **503 khi pool DB hết chỗ** (từ 2026-11-12): mã `INTERNAL_ERROR` nhưng status **503**, message đúng là "Máy chủ đang bận, vui lòng thử lại sau ít phút." — đây là quá tải, không phải lỗi code, nên app hiện thông báo và cho bấm lại.
 
 ### POST `/files/extract` (multipart, field `file`)
@@ -272,7 +273,7 @@ Hai khóa phẳng `daily_summary`/`daily_quiz` (mặc định 20 cho mọi chủ
 | `OTP_EXPIRED` | 400 | Mã OTP đã hết hạn. Hãy yêu cầu mã mới. |
 | `OTP_TOO_MANY_ATTEMPTS` | 429 | Nhập sai quá nhiều lần. Hãy yêu cầu mã mới. |
 | `OTP_RESEND_COOLDOWN` | 429 | Vui lòng đợi 60 giây trước khi gửi lại mã. |
-| `QUOTA_EXCEEDED` | 429 | Bạn đã dùng hết quota trong ngày. Vui lòng quay lại vào ngày mai. *(do bảng `usage_quota`, mốc nửa đêm +07; đây là "hết lượt **của bạn**" — đừng nhầm với 503 bên dưới)* |
+| `QUOTA_EXCEEDED` | 429 | Bạn đã dùng hết quota trong ngày. Vui lòng quay lại vào ngày mai. *(do bảng `usage_quota`, mốc nửa đêm +07; đây là "hết lượt **của bạn**" — đừng nhầm với 503 bên dưới. **Từ 2026-12-11 chỉ còn quiz/OCR dùng mã này; `/summaries` hết lượt trả 201 TF-IDF.**)* |
 | `RATE_LIMITED` | 429 | Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút. *(chỉ giới hạn số request/phút)* |
 | `UPDATE_REQUIRED` | 426 | Vui lòng cập nhật ứng dụng lên phiên bản mới. |
 | `AI_UNAVAILABLE` | 503 | Mặc định: "Tính năng tạo quiz tạm thời không khả dụng. Vui lòng thử lại sau." **Hai route quá hạn đã gửi message riêng của chúng** — quiz: "Tính năng tạo quiz tạm ngừng hôm nay vì máy chủ AI đã hết lượt. Vui lòng thử lại sau nửa đêm." · OCR: "Công cụ quét ảnh tạm ngừng hôm nay vì máy chủ AI đã hết lượt. Vui lòng thử lại sau nửa đêm." Quiz còn dùng mã này khi JSON Gemini hỏng sau 1 lần retry. |
@@ -280,4 +281,4 @@ Hai khóa phẳng `daily_summary`/`daily_quiz` (mặc định 20 cho mọi chủ
 
 Bốn mã `UNAUTHORIZED`, `INVALID_CREDENTIALS`, `EMAIL_NOT_VERIFIED`, `EMAIL_EXISTS` và cả nhóm `OTP_*` **đã được khai báo trong `backend/utils/errors.py` nhưng không route nào raise** — chúng thuộc GĐ4 đã hoãn, giữ lại vì bảng `users`/`otp_codes` đã tồn tại. App không có nhánh xử lý nào cho chúng.
 
-Ghi chú: tóm tắt **không bao giờ** trả `AI_UNAVAILABLE` — khi đồng hồ AI toàn cục cạn thì nó trả 201 với `source: "tfidf"` và hoàn lượt người dùng. `QUOTA_EXCEEDED` và `AI_UNAVAILABLE` là hai tình huống khác nhau và app phải hiện đúng message server gửi: "hết lượt của bạn" ≠ "máy chủ AI tạm ngừng hôm nay".
+Ghi chú: tóm tắt **không bao giờ** trả `AI_UNAVAILABLE` — khi đồng hồ AI toàn cục cạn, hoặc khi người dùng hết lượt tóm tắt, nó trả 201 với `source: "tfidf"` (không trừ thêm lượt). `QUOTA_EXCEEDED` và `AI_UNAVAILABLE` là hai tình huống khác nhau và app phải hiện đúng message server gửi: "hết lượt của bạn" ≠ "máy chủ AI tạm ngừng hôm nay". Từ 2026-12-11 hai mã này chỉ còn áp dụng cho quiz/OCR.

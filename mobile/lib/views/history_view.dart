@@ -235,7 +235,7 @@ class _HistoryTile extends StatelessWidget {
                         const SizedBox(width: 10),
                         _MetaChip(label: item.language.toUpperCase()),
                         const SizedBox(width: 6),
-                        _MetaChip(label: item.source),
+                        _MetaChip(label: AppConstants.sourceLabel(item.source)),
                       ],
                     ),
                   ],

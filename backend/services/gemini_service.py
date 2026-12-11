@@ -284,7 +284,7 @@ class GeminiService:
 
         # Hết retry, hoặc key đã cạn từ đầu -> bản TF-IDF vẫn trả về 201 bình thường.
         logger.info(
-            "Chuyển sang fallback TF-IDF do trần lời gọi AI toàn cục."
+            "Chuyển sang fallback TF-IDF vì không gọi AI (hết lượt người dùng hoặc trần toàn cục)."
             if not use_ai
             else "Chuyển sang fallback TF-IDF do Gemini không khả dụng."
         )

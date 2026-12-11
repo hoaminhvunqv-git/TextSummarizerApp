@@ -82,7 +82,7 @@ Map<String, dynamic> usagePayload({
       },
     };
 
-Map<String, dynamic> summaryPayload(String source) => {
+Map<String, dynamic> summaryPayload(String source, {int summaryRemaining = 1}) => {
       'success': true,
       'data': {
         'id': 42,
@@ -94,7 +94,7 @@ Map<String, dynamic> summaryPayload(String source) => {
         'original_length': 450,
         'created_at': '2026-11-22T09:30:00+07:00',
         'usage': {
-          'summary_remaining': 1,
+          'summary_remaining': summaryRemaining,
           'quiz_remaining': 1,
           'ocr_remaining': 0,
         },
@@ -163,7 +163,7 @@ void main() {
     await tester.tap(find.text('Tóm tắt văn bản'));
     await settle(tester);
 
-    expect(find.textContaining('chế độ rút gọn của máy chủ'), findsOneWidget);
+    expect(find.textContaining('thuật toán TF-IDF'), findsOneWidget);
     // Phản hồi 201 mang usage nên dòng lượt tụt từ 2 xuống 1 mà không cần gọi thêm GET /usage.
     expect(
       find.text('Còn lại hôm nay: 1 lượt tóm tắt · 0 lượt quét ảnh · 1 lượt quiz'),
@@ -175,7 +175,58 @@ void main() {
     await tester.tap(find.text('Tóm tắt văn bản'));
     await settle(tester);
 
-    expect(find.textContaining('chế độ rút gọn của máy chủ'), findsNothing);
+    expect(find.textContaining('thuật toán TF-IDF'), findsNothing);
+  });
+
+  testWidgets('hết lượt AI vẫn trả bản TF-IDF và báo đúng lý do', (tester) async {
+    ApiClient().dio.httpClientAdapter = _StubAdapter(
+      (path) => path.endsWith('/usage')
+          ? usagePayload(summaryRemaining: 0, quizRemaining: 2, ocrRemaining: 2)
+          : summaryPayload('tfidf', summaryRemaining: 0),
+    );
+
+    final provider = await pumpHome(tester);
+    await settle(tester);
+
+    expect(
+      find.text(
+        'Đã hết lượt tóm tắt AI hôm nay — vẫn tóm tắt được bằng TF-IDF, '
+        'không tốn lượt. Quét ảnh: 2 · Quiz: 2.',
+      ),
+      findsOneWidget,
+    );
+
+    provider.textController.text = 'a' * 450;
+    await tester.pump();
+    await tester.ensureVisible(find.text('Tóm tắt văn bản'));
+    await tester.tap(find.text('Tóm tắt văn bản'));
+    await settle(tester);
+
+    expect(
+      find.textContaining('Bạn đã dùng hết lượt tóm tắt AI hôm nay'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('thuật toán TF-IDF'), findsOneWidget);
+  });
+
+  testWidgets('hết cả ba loại vẫn nói TF-IDF dùng được', (tester) async {
+    ApiClient().dio.httpClientAdapter = _StubAdapter(
+      (path) => usagePayload(
+        summaryRemaining: 0,
+        quizRemaining: 0,
+        ocrRemaining: 0,
+      ),
+    );
+
+    await pumpHome(tester);
+    await settle(tester);
+
+    expect(
+      find.text(
+        'Đã hết lượt AI, quét ảnh và quiz hôm nay. Tóm tắt TF-IDF vẫn dùng được.',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('lần bấm fail giữ bản cũ nhưng làm mờ và dán nhãn', (tester) async {
@@ -188,8 +239,8 @@ void main() {
         if (path.endsWith('/summaries') && refuseNextSummarize) {
           return {
             'success': false,
-            'error': 'QUOTA_EXCEEDED',
-            'message': 'Bạn đã dùng hết quota trong ngày. Vui lòng quay lại vào ngày mai.',
+            'error': 'RATE_LIMITED',
+            'message': 'Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.',
           };
         }
         return summaryPayload('gemini');
@@ -219,8 +270,8 @@ void main() {
     await tester.tap(find.text('Tóm tắt văn bản'));
     await settle(tester);
 
-    // 429 là "hết lượt của bạn", không phải "máy chủ AI ngừng": lời server phải nguyên văn.
-    expect(find.textContaining('hết quota trong ngày'), findsOneWidget);
+    // Lời server phải nguyên văn, không bị app thay bằng câu chung.
+    expect(find.textContaining('thao tác quá nhanh'), findsOneWidget);
     expect(find.textContaining('Kết quả của lần tóm tắt trước'), findsOneWidget);
     expect(_dimmedCard(tester), findsOneWidget);
     // Nhưng bản chữ cũ vẫn còn đó để người dùng copy nốt.

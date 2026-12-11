@@ -61,7 +61,7 @@ Mục tiêu: có APK cài trên máy khác ở mạng khác dùng được **nga
 ### ✅ DoD Giai đoạn 1.5
 - [ ] `curl https://<app>.onrender.com/health` → 200 từ máy không cùng mạng.
 - [ ] APK release (debug build cũ vẫn chạy `adb reverse`) gọi được API Render, `source=gemini`.
-- [ ] Thiết bị A gửi **4 lượt tóm tắt** → lượt 4 trả 429 `QUOTA_EXCEEDED`; thiết bị B vẫn 201. *(Mức khách là 3/2/2 từ 2026-12-09, trước đó 2/1/1, ban đầu 20.)*
+- [ ] Thiết bị A gửi **3 lượt tóm tắt** → cả 3 trả 201 `source: "gemini"`; lượt 4 và 5 → 201 `source: "tfidf"`, `summary_remaining: 0`, **không 429**, vẫn lưu lịch sử; thiết bị B vẫn 201 `gemini`. *(Mức khách là 3/2/2 từ 2026-12-09, trước đó 2/1/1, ban đầu 20. Từ 2026-12-11 hết lượt tóm tắt chuyển TF-IDF; quiz/OCR vẫn 429.)*
 - [x] `pytest` xanh; `git log -p` vẫn không có secret — **đã kiểm ngày 2026-12-09, không còn là tuyên bố**: `backend/.env` từng được Git theo dõi ở 5 commit nhưng **cả 5 blob đều 0 byte** (`git cat-file -s`), nên chưa giá trị thật nào lọt vào lịch sử; quét toàn bộ commit chỉ khớp đúng ba dòng tài liệu viết chữ `sslmode=require`; `.jks` / `*.keystore` / `key.properties` chưa từng xuất hiện trong `git log --all -- <path>`. Key nằm ở env phía server và trong `Documents\AndroidKeystores` ngoài repo.
 - ~~Ghi chú chưa có ở giai đoạn này (đón ở mục **Production** bước 4): ký keystore chính thức; APK release hiện ký bằng debug key~~ → **đã làm ngày 2026-12-09**: APK release mang keystore chính thức của chủ dự án, `build.gradle.kts` không còn đường nào ký debug key. Chi tiết và tính một chiều ở mục **Production** bước 4.
 
@@ -155,13 +155,14 @@ Mục này giữ lại những việc **không phải auth** từng nằm trong 
    4. `POST /api/v1/summaries` với `testdata/vi_500.txt` → 201. `source=tfidf` nghĩa là key Gemini thiếu/sai; 500 nghĩa `DATABASE_URL` hoặc `ENCRYPTION_KEY` có vấn đề. Đây là bước đầu tiên chạm cả DB và key — **và cũng là bước tốn tiền**: 500 ở đây vẫn trừ đồng hồ `g:ai`, vì `history_service.save_summary` chỉ nổ sau khi Gemini đã trả lời. Sửa key rồi quay lại, đừng bấm thử năm lần.
    5. `GET /api/v1/summaries?limit=1` → 200 và thấy đúng bản ghi vừa tạo. Đây mới là phép thử `ENCRYPTION_KEY` thật sự (giải mã), thứ mà `/health` không bao giờ chạm tới.
    6. `GET /api/v1/usage` → lượt còn lại đã giảm đúng, và `POST /api/v1/ocr` thêm một tấm ảnh để xác nhận `usage_type='OCR'` ghi được (điều kiện của migration `002`).
-   Sau 6 dòng này mới bấm app trên máy thật. Nếu chỉ có thời gian cho một câu hỏi, hỏi `GET /api/v1/summaries?limit=1`: nó là lỗi đắt nhất và rẻ nhất để phát hiện.
+   7. **Hết lượt tóm tắt AI:** với một `X-Device-ID` mới, gửi 4 lượt liên tiếp → 3 lượt đầu 201 `source=gemini`, lượt 4 **201 `source=tfidf`**, `summary_remaining=0`; gửi lượt 5 vẫn 201 `tfidf` và **không có 429 `QUOTA_EXCEEDED`**. Kiểm `g:ai` không tăng ở lượt 4–5 (không gọi Gemini) và bản TF-IDF có trong `GET /summaries`. Đây là thay đổi 2026-12-11; OCR/quiz vẫn phải 429 khi hết lượt.
+   Sau 7 dòng này mới bấm app trên máy thật. Nếu chỉ có thời gian cho một câu hỏi, hỏi `GET /api/v1/summaries?limit=1`: nó là lỗi đắt nhất và rẻ nhất để phát hiện.
 
 ### ✅ DoD Production
 - [ ] **APK release** cài trên máy thật (không cắm cáp debug) → gọi được API Render; lần đầu có thể chậm (cold start) nhưng app hiển thị "Đang đánh thức máy chủ...".
 - [ ] APK được ký, không chứa secret (Gemini key, JWT secret chỉ ở server). *(Điều kiện "không chứa secret" đã đạt: mọi key đọc từ env phía server, app chỉ chứa URL.)*
 - [ ] Bộ `testdata/` chạy lại toàn bộ trên bản production vẫn đạt.
-- [ ] Checklist smoke 6 dòng ở Production bước 8 chạy xanh trên URL production. `curl .../health` → 200 và `GET /api/v1/config` trả đúng `guest` 3/2/2 + `ai_calls_per_day: 18` **chưa đủ**: hai lệnh đó không chạm DB nên vẫn xanh khi `ENCRYPTION_KEY` thiếu.
+- [ ] Checklist smoke 7 dòng ở Production bước 8 chạy xanh trên URL production. `curl .../health` → 200 và `GET /api/v1/config` trả đúng `guest` 3/2/2 + `ai_calls_per_day: 18` **chưa đủ**: hai lệnh đó không chạm DB nên vẫn xanh khi `ENCRYPTION_KEY` thiếu.
 
 ---
 

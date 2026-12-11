@@ -30,6 +30,13 @@ class AppConstants {
   static bool get isBaseUrlUsable =>
       !kReleaseMode || defaultBaseUrl.startsWith('https://');
 
+  /// Tên nguồn hiển thị cho người dùng; API vẫn dùng mã thô `gemini` / `tfidf`.
+  static String sourceLabel(String source) {
+    if (source == 'gemini') return 'Gemini';
+    if (source == 'tfidf') return 'TF-IDF';
+    return source;
+  }
+
   // Quy định độ dài văn bản
   static const int minChars = 400;
   static const int maxChars = 30000;

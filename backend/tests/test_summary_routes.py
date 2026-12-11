@@ -375,26 +375,38 @@ def test_health_exempt_from_rate_limit():
     limiter.reset()
 
 
-def test_daily_summary_limit_is_per_device(client, mock_gemini, store):
-    """Khách bị `usage_quota` chặn ở trần của `Config.GUEST_SUMMARY_LIMIT` (SPEC 5.5), chốt theo X-Device-ID."""
+def test_daily_summary_limit_falls_back_to_tfidf(client, mock_gemini, store):
+    """Hết lượt cá nhân -> 201 TF-IDF, không 429, không gọi Gemini, vẫn lưu lịch sử."""
     text = read_testdata("en_400.txt")
     other_device = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
 
     for i in range(Config.GUEST_SUMMARY_LIMIT):
         resp = post_summary(client, text, "short")
         assert resp.status_code == 201, f"lượt {i + 1} bị chặn sớm"
+        assert resp.get_json()["data"]["source"] == "gemini"
 
-    resp = post_summary(client, text, "short")
-    assert resp.status_code == 429
-    assert resp.get_json()["error_code"] == "QUOTA_EXCEEDED"
-    # Hết lượt phải chặn trước khi gọi AI, không đốt key Gemini cho request vô ích.
-    assert mock_gemini.call_count == Config.GUEST_SUMMARY_LIMIT
+    # Hai lần vượt trần đều phải trả bản TF-IDF, không chặn request.
+    for _ in range(2):
+        resp = post_summary(client, text, "short")
+        assert resp.status_code == 201
+        data = resp.get_json()["data"]
+        assert data["source"] == "tfidf"
+        assert data["usage"]["summary_remaining"] == 0
+        assert store.rows[-1]["result"]["source"] == "tfidf"
+        assert mock_gemini.call_args.kwargs["use_ai"] is False
 
+    # Không đốt thêm lời gọi AI chung và không tăng lượt cá nhân.
+    assert store.ai_used == Config.GUEST_SUMMARY_LIMIT
+    assert store.used[(f"d:{DEVICE_ID}", quota_service.USAGE_SUMMARY)] == Config.GUEST_SUMMARY_LIMIT
+    assert ("refund", quota_service.AI_OWNER, quota_service.USAGE_AI) in store.calls
+
+    # Thiết bị khác vẫn còn nguyên 3 lượt Gemini.
     resp = post_summary(
         client, text, "short",
         headers={"X-Device-ID": other_device, "X-App-Version": "1.0.0"},
     )
     assert resp.status_code == 201
+    assert resp.get_json()["data"]["source"] == "gemini"
 
 
 def test_day_limiter_removed_from_summaries(mock_gemini, store):
@@ -485,7 +497,7 @@ def test_exhausted_ai_budget_falls_back_without_spending_a_slot(client, mock_gem
 
 
 def test_user_quota_exhaustion_gives_the_global_clock_back(client, mock_gemini, store):
-    """Hết lượt cá nhân => chưa gọi AI => đồng hồ chung phải được hoàn, không âm.
+    """Hết lượt cá nhân => chuyển TF-IDF, không gọi AI, đồng hồ chung được hoàn.
 
     Nếu không hoàn, một người bấm lại nhiều lần sẽ khóa cả server với những người
     dùng khác trong cùng một ngày.
@@ -496,7 +508,9 @@ def test_user_quota_exhaustion_gives_the_global_clock_back(client, mock_gemini, 
     second = post_summary(client, read_testdata("vi_1200.txt"))
 
     assert first.status_code == 201
-    assert second.status_code == 429
-    assert second.get_json()["error_code"] == "QUOTA_EXCEEDED"
+    assert first.get_json()["data"]["source"] == "gemini"
+    assert second.status_code == 201
+    assert second.get_json()["data"]["source"] == "tfidf"
+    assert mock_gemini.call_args.kwargs["use_ai"] is False
     assert store.ai_used == 1
     assert ("refund", quota_service.AI_OWNER, quota_service.USAGE_AI) in store.calls

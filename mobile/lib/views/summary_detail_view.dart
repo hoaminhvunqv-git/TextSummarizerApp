@@ -241,7 +241,7 @@ class _SummaryDetailViewState extends State<SummaryDetailView> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               _MetaChip(label: detail.language.toUpperCase()),
-              _MetaChip(label: detail.source),
+              _MetaChip(label: AppConstants.sourceLabel(detail.source)),
               _MetaChip(label: '${detail.originalLength} ký tự gốc'),
               Text(
                 detail.createdAt == null ? '—' : _dateFormat.format(detail.createdAt!),

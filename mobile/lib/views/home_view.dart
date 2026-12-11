@@ -512,10 +512,16 @@ class _HomeViewState extends State<HomeView> {
                       'long': 'Dài',
                     };
                     final lengthLabel = lengthLabels[provider.selectedLength] ?? 'Vừa';
-                    
+                    final bool isTfidf =
+                        provider.summaryResult!['source'] == 'tfidf';
+
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                        content: Text('Đã tóm tắt văn bản của bạn ($lengthLabel)'),
+                        content: Text(
+                          isTfidf
+                              ? 'Đã tóm tắt bằng TF-IDF (không tốn lượt AI).'
+                              : 'Đã tóm tắt văn bản của bạn ($lengthLabel)',
+                        ),
                         backgroundColor: AppConstants.successColor,
                         duration: const Duration(seconds: 2),
                       ),
@@ -584,9 +590,15 @@ class _HomeViewState extends State<HomeView> {
       color = AppConstants.textSecondaryColor;
       icon = Icons.refresh_rounded;
     } else if (summary <= 0 && ocr <= 0 && quiz <= 0) {
-      label = 'Hôm nay bạn đã dùng hết lượt. Lượt mới bắt đầu sau nửa đêm.';
-      color = AppConstants.errorColor;
-      icon = Icons.schedule_rounded;
+      // Tóm tắt TF-IDF vẫn chạy được nên đây không còn là "hết sạch" theo nghĩa cũ.
+      label = 'Đã hết lượt AI, quét ảnh và quiz hôm nay. Tóm tắt TF-IDF vẫn dùng được.';
+      color = AppConstants.textSecondaryColor;
+      icon = Icons.info_outline_rounded;
+    } else if (summary <= 0) {
+      label = 'Đã hết lượt tóm tắt AI hôm nay — vẫn tóm tắt được bằng TF-IDF, '
+          'không tốn lượt. Quét ảnh: $ocr · Quiz: $quiz.';
+      color = AppConstants.textSecondaryColor;
+      icon = Icons.info_outline_rounded;
     } else {
       // Số 0 in nguyên si thay vì chữ "hết": dòng vẫn đọc được thành một câu
       // "còn lại: 1 · 0 · 2" và người dùng thấy ngay loại nào cạn.
@@ -694,7 +706,10 @@ class _HomeViewState extends State<HomeView> {
               summary,
               style: const TextStyle(fontSize: 14, height: 1.6),
             ),
-            if (result['source'] == 'tfidf') _buildTfidfNote(),
+            if (result['source'] == 'tfidf')
+              _buildTfidfNote(
+                aiQuotaExhausted: provider.summaryRemaining == 0,
+              ),
           ],
         ),
       ),
@@ -737,28 +752,34 @@ class _HomeViewState extends State<HomeView> {
     );
   }
 
-  /// Lời thông báo (không phải cảnh báo) khi bản tóm tắt đến từ chế độ rút gọn.
-  /// Dùng chữ trung tính và màu phụ vì có hai nguyên nhân cùng ra bản này — hết
-  /// ngân sách lời gọi AI hoặc máy chủ AI lỗi — và cả hai đều không phải lỗi của
-  /// người dùng; lượt của họ đã được hoàn lại nên dòng lượt phía trên vẫn đúng.
-  Widget _buildTfidfNote() {
+  /// Lời thông báo (không phải cảnh báo) khi bản tóm tắt đến từ TF-IDF.
+  /// Dùng chữ trung tính và màu phụ vì đây không phải lỗi của người dùng; tách
+  /// hai lời theo nguyên nhân: hết lượt AI trong ngày, hay máy chủ AI tạm lỗi/cạn
+  /// ngân sách chung.
+  Widget _buildTfidfNote({required bool aiQuotaExhausted}) {
+    final String message = aiQuotaExhausted
+        ? 'Bạn đã dùng hết lượt tóm tắt AI hôm nay. Bản này được tạo bằng thuật '
+            'toán TF-IDF trên máy chủ, không tốn lượt và không gọi AI. Lượt AI '
+            'sẽ làm mới sau nửa đêm.'
+        : 'Bản này được tạo bằng thuật toán TF-IDF (chế độ rút gọn) vì máy chủ '
+            'AI tạm thời không khả dụng. Lượt của bạn không bị trừ; hãy bấm '
+            '"Tóm tắt văn bản" lại khi máy chủ AI rảnh để nhận bản đầy đủ.';
+
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: const [
-          Icon(
+        children: [
+          const Icon(
             Icons.auto_awesome_outlined,
             size: 15,
             color: AppConstants.textSecondaryColor,
           ),
-          SizedBox(width: 6),
+          const SizedBox(width: 6),
           Expanded(
             child: Text(
-              'Bản này dùng chế độ rút gọn của máy chủ nên văn phong đơn giản hơn '
-              'bình thường. Lượt của bạn không bị trừ; hãy bấm "Tóm tắt văn bản" '
-              'lại khi máy chủ AI rảnh để nhận bản đầy đủ.',
-              style: TextStyle(
+              message,
+              style: const TextStyle(
                 fontSize: 12.5,
                 height: 1.5,
                 color: AppConstants.textSecondaryColor,

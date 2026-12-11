@@ -82,10 +82,11 @@ def create_summary():
     """Đặt chỗ quota -> gọi AI -> lưu bản ghi mã hóa (SPEC 5.5, 5.8).
 
     Thứ tự: validate -> đồng hồ AI toàn cục -> lượt của người dùng -> gọi AI -> lưu.
-    Validate chạy trước nên yêu cầu sai không ăn lượt. Hai đường lùi của GĐ này:
-    key cạn (18 lời gọi) thì vẫn 201 bằng TF-IDF mà không trừ lượt ai; Gemini lỗi
-    giữa chừng thì lượt người dùng được hoàn, còn đồng hồ toàn cục thì giữ (lời
-    gọi đó đã thật sự tiêu pin của key).
+    Validate chạy trước nên yêu cầu sai không ăn lượt. Ba đường lùi của GĐ này:
+    người dùng hết lượt tóm tắt trong ngày thì hoàn đồng hồ AI và trả 201 bằng
+    TF-IDF; key cạn (18 lời gọi) cũng trả 201 bằng TF-IDF mà không trừ lượt ai;
+    Gemini lỗi giữa chừng thì lượt người dùng được hoàn, còn đồng hồ toàn cục thì
+    giữ (lời gọi đó đã thật sự tiêu pin của key).
     """
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
@@ -101,8 +102,17 @@ def create_summary():
     else:
         try:
             quota_service.reserve(owner, quota_service.USAGE_SUMMARY, day)
+        except AppError as exc:
+            # Hết lượt cá nhân => chuyển sang TF-IDF, không chặn request và không
+            # gọi Gemini. Đồng hồ chung vừa giữ chỗ nhưng chưa dùng nên phải hoàn.
+            if exc.error_code != ErrorCode.QUOTA_EXCEEDED:
+                _refund_ai_quietly(day)
+                raise
+            _refund_ai_quietly(day)
+            use_ai = False
+            logger.info("Hết lượt tóm tắt của người dùng -> bản TF-IDF, hoàn đồng hồ AI chung.")
         except Exception:
-            # Người dùng hết lượt trước => chưa gọi Gemini nào => hoàn đồng hồ chung.
+            # Lỗi DB thật: hoàn đồng hồ chung rồi để lỗi nổ ra, không nuốt thành TF-IDF.
             _refund_ai_quietly(day)
             raise
 
