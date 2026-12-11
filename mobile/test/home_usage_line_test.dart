@@ -207,6 +207,10 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('thuật toán TF-IDF'), findsOneWidget);
+    expect(
+      find.text('Đã tóm tắt bằng TF-IDF (không tốn lượt AI).'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('hết cả ba loại vẫn nói TF-IDF dùng được', (tester) async {
