@@ -151,13 +151,7 @@ class QuizProvider extends ChangeNotifier {
   /// quả không lắng nghe nó và thông báo cũ sẽ lèo sang hành động kế tiếp.
   Future<List<AttemptHistoryItem>> loadAttempts(int quizId) async {
     try {
-      final data = _unwrap(await _apiClient.dio.get('/api/v1/quizzes/$quizId/attempts'));
-      final raw = data['items'];
-      if (raw is! List) return const <AttemptHistoryItem>[];
-      return raw
-          .whereType<Map<dynamic, dynamic>>()
-          .map((json) => AttemptHistoryItem.fromJson(json.cast<String, dynamic>()))
-          .toList(growable: false);
+      return await _fetchAttempts(quizId);
     } on DioException {
       return const <AttemptHistoryItem>[];
     } on QuizFormatException {
@@ -165,6 +159,58 @@ class QuizProvider extends ChangeNotifier {
     } catch (_) {
       return const <AttemptHistoryItem>[];
     }
+  }
+
+  /// Như [loadAttempts] nhưng dành cho bottom sheet lịch sử: trả `null` khi lỗi
+  /// để UI phân biệt "chưa làm lần nào" với "không tải được lịch sử".
+  Future<List<AttemptHistoryItem>?> loadAttemptsForHistory(int quizId) async {
+    _errorMessage = null;
+    try {
+      return await _fetchAttempts(quizId);
+    } on DioException catch (e) {
+      _errorMessage = _messageOf(e, 'Không tải được lịch sử làm bài.');
+      return null;
+    } on QuizFormatException catch (e) {
+      _errorMessage = e.message;
+      return null;
+    } catch (_) {
+      _errorMessage = _formatMessage;
+      return null;
+    }
+  }
+
+  /// `GET /quizzes/{id}/attempts/{attempt_id}` — chi tiết đáp án của một lượt cũ.
+  /// Chỉ chạy khi người dùng bấm vào dòng lịch sử; không gọi AI, không trừ lượt.
+  Future<AttemptDetail?> loadAttemptDetail({
+    required int quizId,
+    required int attemptId,
+  }) async {
+    _errorMessage = null;
+    try {
+      final data = _unwrap(
+        await _apiClient.dio.get('/api/v1/quizzes/$quizId/attempts/$attemptId'),
+      );
+      return AttemptDetail.fromJson(data);
+    } on DioException catch (e) {
+      _errorMessage = _messageOf(e, 'Không tải được chi tiết lượt làm bài.');
+      return null;
+    } on QuizFormatException catch (e) {
+      _errorMessage = e.message;
+      return null;
+    } catch (_) {
+      _errorMessage = _formatMessage;
+      return null;
+    }
+  }
+
+  Future<List<AttemptHistoryItem>> _fetchAttempts(int quizId) async {
+    final data = _unwrap(await _apiClient.dio.get('/api/v1/quizzes/$quizId/attempts'));
+    final raw = data['items'];
+    if (raw is! List) return const <AttemptHistoryItem>[];
+    return raw
+        .whereType<Map<dynamic, dynamic>>()
+        .map((json) => AttemptHistoryItem.fromJson(json.cast<String, dynamic>()))
+        .toList(growable: false);
   }
 
   Map<String, dynamic> _unwrap(Response<dynamic> response) {

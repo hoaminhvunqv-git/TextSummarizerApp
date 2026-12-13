@@ -29,6 +29,7 @@ ORIGINAL = "Văn bản gốc dùng cho test quiz." + "x" * 400
 SUMMARY_TEXT = "AI cá nhân hoá lộ trình học nhưng cũng tạo rủi ro lệ thuộc công cụ."
 CREATE_PATH = "/api/v1/summaries/12/quizzes"
 ATTEMPTS_PATH = "/api/v1/quizzes/5/attempts"
+ATTEMPT_DETAIL_PATH = "/api/v1/quizzes/5/attempts/9"
 
 QUESTIONS = [
     {
@@ -191,6 +192,32 @@ class FakeStore:
             "total": 1,
         }
 
+    def get_attempt_detail(self, quiz_id, attempt_id, device_id=None, user_id=None):
+        self.calls.append(("attempt_detail", device_id, quiz_id, attempt_id))
+        if quiz_id != 5 or attempt_id != 9 or device_id != DEVICE_A:
+            raise AppError(ErrorCode.NOT_FOUND, message="Không tìm thấy lượt làm bài này.")
+        return {
+            "quiz_id": quiz_id,
+            "attempt": {
+                "id": 9,
+                "score": 10.0,
+                "correct_count": 1,
+                "total_count": 1,
+                "submitted_at": "2026-11-10T09:35:00+07:00",
+            },
+            "items": [
+                {
+                    "position": 1,
+                    "question": QUESTIONS[0]["question"],
+                    "options": QUESTIONS[0]["options"],
+                    "selected": 0,
+                    "correct_index": 0,
+                    "is_correct": True,
+                    "explanation": QUESTIONS[0]["explanation"],
+                }
+            ],
+        }
+
 
 class TestConfig(Config):
     TESTING = True
@@ -217,6 +244,7 @@ def store(monkeypatch):
     monkeypatch.setattr(quiz_service, "get_quiz", fake.get_quiz)
     monkeypatch.setattr(quiz_service, "submit_attempt", fake.submit_attempt)
     monkeypatch.setattr(quiz_service, "list_attempts", fake.list_attempts)
+    monkeypatch.setattr(quiz_service, "get_attempt_detail", fake.get_attempt_detail)
     return fake
 
 
@@ -612,13 +640,75 @@ def test_non_integer_quiz_id_for_attempts_is_json_404(client, store, bad_id):
     assert resp.get_json()["error_code"] == ErrorCode.NOT_FOUND
 
 
+# ---------- GET /quizzes/{id}/attempts/{attempt_id} ----------
+
+
+def test_attempt_detail_returns_questions_and_selected_answers(client, store):
+    resp = client.get(
+        "/api/v1/quizzes/5/attempts/9",
+        headers=headers(DEVICE_A),
+    )
+
+    assert resp.status_code == 200
+    data = resp.get_json()["data"]
+    assert set(data) == {"quiz_id", "attempt", "items"}
+    assert data["quiz_id"] == 5
+    assert set(data["attempt"]) == {
+        "id", "score", "correct_count", "total_count", "submitted_at",
+    }
+    assert set(data["items"][0]) == {
+        "position", "question", "options", "selected", "correct_index",
+        "is_correct", "explanation",
+    }
+    assert data["items"][0]["selected"] == 0
+    assert data["items"][0]["is_correct"] is True
+
+
+def test_attempt_detail_never_touches_quota_or_ai(client, store, ai):
+    client.get("/api/v1/quizzes/5/attempts/9", headers=headers(DEVICE_A))
+
+    assert kinds(store) == ["attempt_detail"]
+    ai.assert_not_called()
+
+
+def test_attempt_detail_of_another_device_is_404(client, store):
+    resp = client.get(
+        "/api/v1/quizzes/5/attempts/9",
+        headers=headers(DEVICE_B),
+    )
+
+    assert resp.status_code == 404
+    assert resp.get_json()["message"] == "Không tìm thấy lượt làm bài này."
+
+
+def test_attempt_detail_of_missing_or_foreign_attempt_is_404(client, store):
+    resp = client.get(
+        "/api/v1/quizzes/5/attempts/999",
+        headers=headers(DEVICE_A),
+    )
+
+    assert resp.status_code == 404
+    assert resp.get_json()["error_code"] == ErrorCode.NOT_FOUND
+
+
+@pytest.mark.parametrize("bad_id", ["abc", "1.5"])
+def test_non_integer_attempt_id_is_json_404(client, store, bad_id):
+    resp = client.get(
+        f"/api/v1/quizzes/5/attempts/{bad_id}",
+        headers=headers(DEVICE_A),
+    )
+
+    assert resp.status_code == 404
+    assert resp.get_json()["error_code"] == ErrorCode.NOT_FOUND
+
+
 # ---------- headers và đăng ký route ----------
 
 
 @pytest.mark.parametrize(
     ("method", "path"),
     [("post", CREATE_PATH), ("get", CREATE_PATH), ("get", "/api/v1/quizzes/5"),
-     ("post", ATTEMPTS_PATH), ("get", ATTEMPTS_PATH)],
+     ("post", ATTEMPTS_PATH), ("get", ATTEMPTS_PATH), ("get", ATTEMPT_DETAIL_PATH)],
 )
 def test_quiz_routes_require_device_id(client, store, method, path):
     resp = getattr(client, method)(path, headers={"X-App-Version": "1.0.0"})
@@ -630,7 +720,7 @@ def test_quiz_routes_require_device_id(client, store, method, path):
 @pytest.mark.parametrize(
     ("method", "path"),
     [("post", CREATE_PATH), ("get", CREATE_PATH), ("get", "/api/v1/quizzes/5"),
-     ("post", ATTEMPTS_PATH), ("get", ATTEMPTS_PATH)],
+     ("post", ATTEMPTS_PATH), ("get", ATTEMPTS_PATH), ("get", ATTEMPT_DETAIL_PATH)],
 )
 def test_quiz_routes_require_current_app_version(client, store, method, path):
     resp = getattr(client, method)(path, headers={"X-Device-ID": DEVICE_A, "X-App-Version": "0.9.0"})
@@ -651,3 +741,7 @@ def test_quiz_routes_are_registered():
     assert ("/api/v1/quizzes/<int:quiz_id>", ("GET", "HEAD", "OPTIONS")) in rules
     assert ("/api/v1/quizzes/<int:quiz_id>/attempts", ("OPTIONS", "POST")) in rules
     assert ("/api/v1/quizzes/<int:quiz_id>/attempts", ("GET", "HEAD", "OPTIONS")) in rules
+    assert (
+        "/api/v1/quizzes/<int:quiz_id>/attempts/<int:attempt_id>",
+        ("GET", "HEAD", "OPTIONS"),
+    ) in rules

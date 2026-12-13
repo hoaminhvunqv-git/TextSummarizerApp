@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../core/constants.dart';
 import '../models/quiz_models.dart';
+import 'question_review_card.dart';
 
 /// Màn kết quả: điểm do **máy chủ** chấm (thang 10) kèm recap từng câu.
 ///
@@ -61,14 +62,17 @@ class QuizResultView extends StatelessWidget {
             children: [
               for (var i = 0; i < result.results.length; i++) ...[
                 // `results` và `questions` cùng độ dài vì server chấm đúng số câu của quiz.
-                _ResultTile(
-                  item: result.results[i],
+                QuestionReviewCard(
+                  position: result.results[i].position,
                   question: i < quiz.questions.length
                       ? quiz.questions[i].question
                       : 'Câu ${result.results[i].position}',
                   options: i < quiz.questions.length
                       ? quiz.questions[i].options
                       : const <String>[],
+                  selected: result.results[i].selected,
+                  correctIndex: result.results[i].correctIndex,
+                  isCorrect: result.results[i].isCorrect,
                 ),
                 const SizedBox(height: 10),
               ],
@@ -114,64 +118,6 @@ class QuizResultView extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _ResultTile extends StatelessWidget {
-  const _ResultTile({required this.item, required this.question, required this.options});
-
-  final QuestionResult item;
-  final String question;
-  final List<String> options;
-
-  String _optionText(int index) =>
-      index >= 0 && index < options.length ? '${optionLetter(index)}. ${options[index]}' : '';
-
-  @override
-  Widget build(BuildContext context) {
-    final color = item.isCorrect ? AppConstants.successColor : AppConstants.errorColor;
-    final chosen = item.selected;
-
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  item.isCorrect ? Icons.check_circle_rounded : Icons.cancel_rounded,
-                  size: 18,
-                  color: color,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Câu ${item.position}. $question',
-                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, height: 1.45),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              chosen == null ? 'Bạn bỏ trống' : 'Bạn chọn: ${_optionText(chosen)}',
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
-            ),
-            if (!item.isCorrect) ...[
-              const SizedBox(height: 2),
-              Text(
-                'Đáp án đúng: ${_optionText(item.correctIndex)}',
-                style: const TextStyle(fontSize: 13, color: AppConstants.successColor),
-              ),
-            ],
-          ],
-        ),
-      ),
     );
   }
 }

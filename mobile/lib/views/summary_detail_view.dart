@@ -9,6 +9,7 @@ import '../models/quiz_models.dart';
 import '../providers/history_provider.dart';
 import '../providers/quiz_provider.dart';
 import '../providers/summary_provider.dart';
+import 'quiz_attempts_sheet.dart';
 import 'quiz_view.dart';
 
 /// Một bản tóm tắt đã lưu: nội dung, văn bản gốc, quiz và nút xóa
@@ -106,6 +107,11 @@ class _SummaryDetailViewState extends State<SummaryDetailView> {
     );
     if (!mounted) return;
     await _loadQuizzes();
+  }
+
+  /// Xem điểm các lần làm mà không mở lại quiz; không gọi AI, không trừ lượt.
+  Future<void> _showQuizHistory(QuizListItem item) async {
+    await showQuizAttemptsSheet(context, item);
   }
 
   void _showQuizError(String message) {
@@ -267,6 +273,7 @@ class _SummaryDetailViewState extends State<SummaryDetailView> {
             dateFormat: _dateFormat,
             onCreate: _createQuiz,
             onOpen: _openExisting,
+            onHistory: _showQuizHistory,
           ),
         ],
       ),
@@ -414,6 +421,7 @@ class _QuizCard extends StatelessWidget {
     required this.dateFormat,
     required this.onCreate,
     required this.onOpen,
+    required this.onHistory,
   });
 
   final List<QuizListItem> quizzes;
@@ -430,6 +438,7 @@ class _QuizCard extends StatelessWidget {
   final DateFormat dateFormat;
   final Future<void> Function() onCreate;
   final Future<void> Function(QuizListItem) onOpen;
+  final Future<void> Function(QuizListItem) onHistory;
 
   @override
   Widget build(BuildContext context) {
@@ -488,7 +497,23 @@ class _QuizCard extends StatelessWidget {
                     quiz.createdAt == null ? '—' : dateFormat.format(quiz.createdAt!),
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                   ),
-                  trailing: const Icon(Icons.chevron_right_rounded, color: AppConstants.secondaryColor),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'Xem lịch sử làm bài',
+                        icon: const Icon(
+                          Icons.history_rounded,
+                          color: AppConstants.secondaryColor,
+                        ),
+                        onPressed: isBusy ? null : () => onHistory(quiz),
+                      ),
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        color: AppConstants.secondaryColor,
+                      ),
+                    ],
+                  ),
                   onTap: () => onOpen(quiz),
                 ),
             const SizedBox(height: 6),

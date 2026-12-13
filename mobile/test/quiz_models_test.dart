@@ -199,4 +199,67 @@ void main() {
       expect(item.score, 10.0);
     });
   });
+
+  group('AttemptDetail.fromJson', () {
+    final payload = <String, dynamic>{
+      'quiz_id': 4,
+      'attempt': <String, dynamic>{
+        'id': 9,
+        'score': 6.7,
+        'correct_count': 2,
+        'total_count': 3,
+        'submitted_at': '2026-11-10T21:02:11+07:00',
+      },
+      'items': <Object>[
+        <String, dynamic>{
+          'position': 1,
+          'question': 'Câu 1?',
+          'options': <String>['A', 'B', 'C', 'D'],
+          'selected': null,
+          'correct_index': 1,
+          'is_correct': false,
+          'explanation': 'Vì B đúng.',
+        },
+        <String, dynamic>{
+          'position': 2,
+          'question': 'Câu 2?',
+          'options': <String>['A', 'B', 'C', 'D'],
+          'selected': 3,
+          'correct_index': 3,
+          'is_correct': true,
+          'explanation': 'Vì D đúng.',
+        },
+      ],
+    };
+
+    test('đọc điểm lượt làm và chi tiết từng câu', () {
+      final detail = AttemptDetail.fromJson(payload);
+
+      expect(detail.quizId, 4);
+      expect(detail.attempt.id, 9);
+      expect(detail.attempt.score, 6.7);
+      expect(detail.items.length, 2);
+      expect(detail.items.first.question, 'Câu 1?');
+      expect(detail.items.first.options.length, 4);
+      expect(detail.items.first.explanation, 'Vì B đúng.');
+    });
+
+    test('câu bỏ trống vẫn là null và giữ đúng correct_index', () {
+      final skipped = AttemptDetail.fromJson(payload).items.first;
+
+      expect(skipped.selected, isNull);
+      expect(skipped.correctIndex, 1);
+      expect(skipped.isCorrect, isFalse);
+    });
+
+    test('items khuyết thành danh sách rỗng thay vì crash', () {
+      final detail = AttemptDetail.fromJson(const <String, dynamic>{
+        'quiz_id': 4,
+        'attempt': <String, dynamic>{'id': 9, 'score': 0, 'correct_count': 0, 'total_count': 0},
+      });
+
+      expect(detail.items, isEmpty);
+      expect(detail.quizId, 4);
+    });
+  });
 }

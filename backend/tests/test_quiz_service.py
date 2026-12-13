@@ -562,3 +562,75 @@ def test_list_attempts_never_called_with_no_history(db):
     assert quiz_service.list_attempts(5, device_id="device-1") == {
         "quiz_id": 5, "items": [], "total": 0,
     }
+
+
+def test_get_attempt_detail_decrypts_selected_answers_and_merges_questions(db, key):
+    answers = [2, None, 0, 2]
+    answers_enc = key.encrypt(json.dumps(answers))
+    cur = db([
+        (9, answers_enc, 5.0, 2, 4, WHEN),
+        encrypted_question_rows(key, 4),
+    ])
+
+    data = quiz_service.get_attempt_detail(5, 9, device_id="device-1")
+
+    assert data["quiz_id"] == 5
+    assert data["attempt"] == {
+        "id": 9,
+        "score": 5.0,
+        "correct_count": 2,
+        "total_count": 4,
+        "submitted_at": "2026-11-10T09:30:00+07:00",
+    }
+    assert [item["position"] for item in data["items"]] == [1, 2, 3, 4]
+    assert set(data["items"][0]) == {
+        "position", "question", "options", "selected", "correct_index",
+        "is_correct", "explanation",
+    }
+    assert [item["selected"] for item in data["items"]] == [2, None, 0, 2]
+    assert [item["is_correct"] for item in data["items"]] == [True, False, False, True]
+    assert data["items"][0]["question"] == f"{QUESTION_TEXT} 1"
+    assert data["items"][0]["options"] == OPTIONS
+    assert data["items"][0]["explanation"] == EXPLANATION
+
+    sql, params = cur.calls[0]
+    assert "qa.answers_json_enc" in sql
+    assert "qa.id = %s" in sql and "qa.quiz_session_id = %s" in sql
+    assert params == (9, 5, None, "device-1")
+    assert cur.calls[1][1] == (5,)
+
+
+def test_get_attempt_detail_of_missing_or_foreign_attempt_is_404(db, key):
+    cur = db([None])
+
+    with pytest.raises(AppError) as excinfo:
+        quiz_service.get_attempt_detail(5, 999, device_id="device-1")
+
+    assert excinfo.value.error_code == ErrorCode.NOT_FOUND
+    assert excinfo.value.status_code == 404
+    assert excinfo.value.message == "Không tìm thấy lượt làm bài này."
+    assert len(cur.calls) == 1
+
+
+def test_get_attempt_detail_stops_before_database_when_key_missing(db, monkeypatch):
+    cur = db([(9, "encrypted", 0.0, 0, 1, WHEN)])
+    monkeypatch.setattr(Config, "ENCRYPTION_KEY", "")
+
+    with pytest.raises(ValueError, match="ENCRYPTION_KEY"):
+        quiz_service.get_attempt_detail(5, 9, device_id="device-1")
+
+    assert cur.calls == []
+
+
+def test_get_attempt_detail_rejects_corrupted_answers(db, key):
+    cur = db([
+        (9, key.encrypt("not-json"), 0.0, 0, 1, WHEN),
+        encrypted_question_rows(key, 1),
+    ])
+
+    with pytest.raises(AppError) as excinfo:
+        quiz_service.get_attempt_detail(5, 9, device_id="device-1")
+
+    assert excinfo.value.error_code == ErrorCode.INTERNAL_ERROR
+    assert excinfo.value.message == "Không đọc được chi tiết lượt làm bài."
+    assert len(cur.calls) == 2

@@ -95,6 +95,17 @@ ORDER BY qa.submitted_at DESC, qa.id DESC
 LIMIT {ATTEMPT_HISTORY_LIMIT};
 """
 
+# Một lượt làm cụ thể: lấy thêm `answers_json_enc` để giải mã khi người dùng bấm
+# vào dòng lịch sử. Điều kiện sở hữu giống hệt danh sách, nên attempt của thiết bị
+# khác hoặc của quiz khác đều trả cùng một 404.
+SELECT_ATTEMPT_DETAIL_SQL = f"""
+SELECT qa.id, qa.answers_json_enc, qa.score, qa.correct_count, qa.total_count, qa.submitted_at
+FROM quiz_attempts qa
+JOIN quiz_sessions qs ON qs.id = qa.quiz_session_id
+JOIN summaries s ON s.id = qs.summary_id
+WHERE qa.id = %s AND qa.quiz_session_id = %s AND {OWNER_MATCH_SQL};
+"""
+
 
 def _not_found() -> AppError:
     """Cùng một thông điệp cho "không tồn tại" và "của người khác" (SPEC 5.7)."""
@@ -104,6 +115,11 @@ def _not_found() -> AppError:
 def _summary_not_found() -> AppError:
     """Đúng chữ đã dùng ở `history_service` để app không cần phân biệt hai nơi."""
     return AppError(ErrorCode.NOT_FOUND, message="Không tìm thấy bản tóm tắt này.")
+
+
+def _attempt_not_found() -> AppError:
+    """Lượt của thiết bị khác hoặc không thuộc quiz cũng rơi vào đây, không lộ id."""
+    return AppError(ErrorCode.NOT_FOUND, message="Không tìm thấy lượt làm bài này.")
 
 
 def _decrypt_question(crypto, row: tuple) -> Dict[str, Any]:
@@ -289,8 +305,8 @@ def list_attempts(quiz_id: int, device_id: Optional[str] = None,
                   user_id: Optional[int] = None) -> dict:
     """Mọi lượt làm bài của một quiz, mới nhất trước — chỉ điểm số, không giải mã đáp án.
 
-    `answers_json_enc` của nhiều lượt cũ không cần tải về mỗi lần mở quiz; muốn xem lại
-    từng câu thì dùng chính response của lần nộp bài.
+    `answers_json_enc` của nhiều lượt cũ không cần tải về mỗi lần mở quiz; bấm vào
+    một lượt sẽ gọi `get_attempt_detail` để giải mã đáp án của đúng lượt đó.
 
     Trả tối đa `ATTEMPT_HISTORY_LIMIT` (20) lượt và `total` là số dòng **đã trả về**,
     không phải tổng lượt từ trước tới nay — xem chú thích ngay trên `SELECT_ATTEMPTS_SQL`.
@@ -315,3 +331,66 @@ def list_attempts(quiz_id: int, device_id: Optional[str] = None,
         for attempt_id, score, correct_count, total_count, submitted_at in rows
     ]
     return {"quiz_id": quiz_id, "items": items, "total": len(items)}
+
+
+def get_attempt_detail(quiz_id: int, attempt_id: int, device_id: Optional[str] = None,
+                       user_id: Optional[int] = None) -> dict:
+    """Chi tiết một lượt làm: giải mã đáp án đã chọn rồi ghép với câu hỏi trong DB.
+
+    Danh sách lịch sử cố ý không kèm đáp án để nhẹ; endpoint này chỉ chạy khi người
+    dùng bấm vào một dòng. Không gọi AI và không chạm quota. `score`/`correct_count`
+    vẫn lấy từ dòng `quiz_attempts` đã chấm lúc nộp, còn `items` dùng `grade_quiz`
+    để bảo đảm cờ đúng/sai khớp với `correct_index` hiện có của quiz.
+    """
+    crypto = CryptoService.from_b64_key(Config.ENCRYPTION_KEY)
+
+    with transaction() as conn:
+        with conn.cursor() as cur:
+            cur.execute(SELECT_ATTEMPT_DETAIL_SQL, (attempt_id, quiz_id, user_id, device_id))
+            row = cur.fetchone()
+            if row is None:
+                raise _attempt_not_found()
+            attempt_id_db, answers_enc, score, correct_count, total_count, submitted_at = row
+
+            cur.execute(SELECT_QUESTIONS_SQL, (quiz_id,))
+            questions = [_decrypt_question(crypto, q_row) for q_row in cur.fetchall()]
+
+    try:
+        answers = json.loads(crypto.decrypt(answers_enc))
+    except Exception as exc:
+        raise AppError(
+            ErrorCode.INTERNAL_ERROR,
+            message="Không đọc được chi tiết lượt làm bài.",
+        ) from exc
+
+    if not isinstance(answers, list) or len(answers) != len(questions):
+        raise AppError(
+            ErrorCode.INTERNAL_ERROR,
+            message="Không đọc được chi tiết lượt làm bài.",
+        )
+
+    graded = grade_quiz(questions, answers)
+    items = [
+        {
+            "position": question["position"],
+            "question": question["question"],
+            "options": question["options"],
+            "selected": result["selected"],
+            "correct_index": result["correct_index"],
+            "is_correct": result["is_correct"],
+            "explanation": question["explanation"],
+        }
+        for question, result in zip(questions, graded["results"])
+    ]
+
+    return {
+        "quiz_id": quiz_id,
+        "attempt": {
+            "id": attempt_id_db,
+            "score": score,
+            "correct_count": correct_count,
+            "total_count": total_count,
+            "submitted_at": iso_in_vn(submitted_at),
+        },
+        "items": items,
+    }

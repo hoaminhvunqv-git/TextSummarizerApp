@@ -39,6 +39,7 @@ App **hiển thị nguyên văn `message`** cho mọi lỗi mà request đi tớ
 | GET | `/quizzes/{id}` | Device | 3 | Chi tiết quiz + câu hỏi |
 | POST | `/quizzes/{id}/attempts` | Device | 3 | Nộp bài, chấm điểm |
 | GET | `/quizzes/{id}/attempts` | Device | 3 | Lịch sử làm bài |
+| GET | `/quizzes/{id}/attempts/{attempt_id}` | Device | 3 | Chi tiết đáp án của một lượt |
 | POST | `/auth/register` | Không | **4 — hoãn, chưa triển khai** | Đăng ký, gửi OTP |
 | POST | `/auth/verify-otp` | Không | **4 — hoãn, chưa triển khai** | Xác thực OTP đăng ký, trả JWT |
 | POST | `/auth/resend-otp` | Không | **4 — hoãn, chưa triển khai** | Gửi lại OTP |
@@ -201,9 +202,26 @@ Server **tự chấm, không tin client**: mọi trường `score` / `correct_co
             "items": [ { "id": 9, "score": 6.0, "correct_count": 3, "total_count": 5,
                          "submitted_at": "2026-11-10T20:55:36+07:00" } ] } }
 ```
-Tối đa 20 lượt làm bài gần nhất của một quiz, mới nhất trước (`submitted_at DESC, id DESC`). Trang này **không** kèm `answers` hay `results`: muốn xem lại chi tiết từng câu thì nộp lại bài. Chưa làm lần nào → 200 với `items: []`; quiz không thuộc người gọi hoặc id không phải số → 404 `NOT_FOUND` ("Không tìm thấy quiz này."). Đọc lịch sử **không** trừ lượt.
+Tối đa 20 lượt làm bài gần nhất của một quiz, mới nhất trước (`submitted_at DESC, id DESC`). Trang này **không** kèm `answers` hay `results` để giữ response nhẹ; bấm vào một lượt sẽ gọi endpoint chi tiết bên dưới. Chưa làm lần nào → 200 với `items: []`; quiz không thuộc người gọi hoặc id không phải số → 404 `NOT_FOUND` ("Không tìm thấy quiz này."). Đọc lịch sử **không** trừ lượt.
 
-> Trạng thái app (2026-11-11): mục **"Các lần làm trước"** ở màn kết quả quiz gọi endpoint này ngay sau khi nộp bài, lọc bỏ lượt vừa nộp rồi liệt kê điểm + thời điểm (mới nhất trước). Lỗi tải chỉ làm ẩn mục, không chặn màn điểm. Đường dẫn và shape đã kiểm khớp với `app.url_map`.
+### GET `/quizzes/{id}/attempts/{attempt_id}`
+
+Chi tiết một lượt làm cũ: điểm của lượt, câu hỏi, đáp án người dùng đã chọn, đáp án đúng và giải thích. Endpoint chỉ đọc dữ liệu đã lưu, **không** gọi AI và **không** trừ bất kỳ lượt nào.
+
+Response **200**:
+```json
+{ "success": true, "message": "Xử lý thành công",
+  "data": { "quiz_id": 5,
+            "attempt": { "id": 9, "score": 6.0, "correct_count": 3, "total_count": 5,
+                         "submitted_at": "2026-11-10T20:55:36+07:00" },
+            "items": [ { "position": 1, "question": "...", "options": ["...", "...", "...", "..."],
+                         "selected": 0, "correct_index": 0, "is_correct": true, "explanation": "..." },
+                       { "position": 2, "question": "...", "options": ["...", "...", "...", "..."],
+                         "selected": null, "correct_index": 2, "is_correct": false, "explanation": "..." } ] } }
+```
+`items` theo `position` tăng dần và cùng độ dài với quiz. `selected: null` nghĩa là câu bỏ trống; `is_correct` do server tính từ `selected` và `correct_index` hiện có. `score` / `correct_count` / `total_count` lấy đúng dòng đã chấm lúc nộp. Đáp án được giải mã từ `quiz_attempts.answers_json_enc`; đổi `ENCRYPTION_KEY` sẽ làm các lượt cũ không đọc được. Lượt không thuộc quiz, của thiết bị khác, hoặc id không phải số → cùng một 404 `NOT_FOUND` ("Không tìm thấy lượt làm bài này.").
+
+> Trạng thái app (2026-12-13): mục **"Các lần làm trước"** gọi danh sách lịch sử ngay sau khi nộp bài và lọc bỏ lượt vừa nộp. Mỗi dòng có mũi tên và bấm được để mở màn **Chi tiết lượt làm**, nơi hiển thị đáp án đã chọn, đáp án đúng khi sai, câu bỏ trống và giải thích. Lỗi tải chi tiết chỉ hiện thông báo + nút thử lại trong màn chi tiết, không chặn màn điểm.
 
 ### Nhóm `/auth/*` — GĐ4 **HOÃN VÔ THỜI HẠN** (chủ dự án quyết 2026-12-09)
 

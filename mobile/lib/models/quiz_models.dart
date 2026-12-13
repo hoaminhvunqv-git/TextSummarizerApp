@@ -188,6 +188,80 @@ class AttemptHistoryItem {
       );
 }
 
+/// Một câu trong chi tiết một lượt làm cũ. Khác [QuestionResult] ở chỗ có thêm
+/// nội dung câu hỏi, bốn lựa chọn và giải thích để màn lịch sử không cần mở quiz.
+class AttemptDetailItem {
+  const AttemptDetailItem({
+    required this.position,
+    required this.question,
+    required this.options,
+    required this.selected,
+    required this.correctIndex,
+    required this.isCorrect,
+    required this.explanation,
+  });
+
+  final int position;
+  final String question;
+  final List<String> options;
+
+  /// `null` = câu đó bỏ trống.
+  final int? selected;
+  final int correctIndex;
+  final bool isCorrect;
+  final String explanation;
+
+  factory AttemptDetailItem.fromJson(Map<String, dynamic> json) => AttemptDetailItem(
+        position: jsonInt(json['position']) ?? 0,
+        question: json['question'] as String? ?? '',
+        options: (json['options'] as List?)
+                ?.map((e) => '$e')
+                .toList(growable: false) ??
+            const <String>[],
+        selected: jsonInt(json['selected']),
+        correctIndex: jsonInt(json['correct_index']) ?? -1,
+        isCorrect: json['is_correct'] == true,
+        explanation: json['explanation'] as String? ?? '',
+      );
+}
+
+/// Response của `GET /quizzes/{id}/attempts/{attempt_id}`: điểm của lượt làm
+/// cộng chi tiết từng câu. Server chỉ trả chi tiết cho đúng thiết bị sở hữu quiz.
+class AttemptDetail {
+  const AttemptDetail({
+    required this.quizId,
+    required this.attempt,
+    required this.items,
+  });
+
+  final int quizId;
+  final AttemptHistoryItem attempt;
+  final List<AttemptDetailItem> items;
+
+  factory AttemptDetail.fromJson(Map<String, dynamic> json) {
+    final rawAttempt = json['attempt'];
+    final rawItems = json['items'];
+    return AttemptDetail(
+      quizId: jsonInt(json['quiz_id']) ?? 0,
+      attempt: rawAttempt is Map
+          ? AttemptHistoryItem.fromJson(rawAttempt.cast<String, dynamic>())
+          : const AttemptHistoryItem(
+              id: 0,
+              score: 0,
+              correctCount: 0,
+              totalCount: 0,
+              submittedAt: null,
+            ),
+      items: rawItems is List
+          ? rawItems
+              .whereType<Map<dynamic, dynamic>>()
+              .map((e) => AttemptDetailItem.fromJson(e.cast<String, dynamic>()))
+              .toList(growable: false)
+          : const <AttemptDetailItem>[],
+    );
+  }
+}
+
 Map<String, dynamic>? _usage(Map<String, dynamic> json) {
   final usage = json['usage'];
   return usage is Map ? usage.cast<String, dynamic>() : null;

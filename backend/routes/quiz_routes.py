@@ -156,3 +156,17 @@ def submit_attempt(quiz_id: int):
 def list_attempts(quiz_id: int):
     """Lịch sử làm bài của một quiz (điểm từng lượt, mới nhất trước; không kèm đáp án)."""
     return success_response(data=quiz_service.list_attempts(quiz_id, device_id=g.device_id))
+
+
+@quiz_bp.route(
+    "/api/v1/quizzes/<int:quiz_id>/attempts/<int:attempt_id>",
+    methods=["GET"],
+)
+@require_device_and_version
+def get_attempt_detail(quiz_id: int, attempt_id: int):
+    """Chi tiết một lượt làm: câu hỏi, đáp án đã chọn, đáp án đúng và giải thích."""
+    return success_response(
+        data=quiz_service.get_attempt_detail(
+            quiz_id, attempt_id, device_id=g.device_id
+        )
+    )
